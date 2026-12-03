@@ -11,6 +11,7 @@ const KNOWN_OVERLAY_WINDOW_TITLES = [
 	// NVIDIA GeForce Experience and the NVIDIA app ("NVIDIA Share.exe" / "NVIDIA Overlay.exe").
 	/^nvidia geforce overlay(?: dt)?$/,
 	/^nvidia overlay$/,
+	/^recordly tablet pen overlay$/,
 ];
 
 export function isKnownOverlayWindowName(name: string | undefined | null): boolean {

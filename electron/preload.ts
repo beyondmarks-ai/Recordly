@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer, webUtils } from "electron";
 import type { CaptionModelDownloadProgress, CaptionModelId } from "../src/shared/captionModels";
+import type { TabletInkOverlayFrame, TabletInkStatus } from "../src/shared/tabletInk";
 import type { CloudBillingInput } from "../src/types/cloudBilling";
 import type { HudOverlayRegion } from "./hudOverlayBounds";
 import type { RecordingSessionData } from "./ipc/types";
@@ -635,6 +636,20 @@ contextBridge.exposeInMainWorld("electronAPI", {
 	getSelectedSource: () => {
 		return ipcRenderer.invoke("get-selected-source");
 	},
+	getTabletInkStatus: () => ipcRenderer.invoke("get-tablet-ink-status"),
+	setTabletInkEnabled: (enabled: boolean) =>
+		ipcRenderer.invoke("set-tablet-ink-enabled", enabled),
+	onTabletInkOverlayFrame: (callback: (frame: TabletInkOverlayFrame) => void) => {
+		const listener = (_event: Electron.IpcRendererEvent, frame: TabletInkOverlayFrame) => callback(frame);
+		ipcRenderer.on("tablet-ink-overlay-frame", listener);
+		return () => ipcRenderer.removeListener("tablet-ink-overlay-frame", listener);
+	},
+	onTabletInkStatusChanged: (callback: (status: TabletInkStatus) => void) => {
+		const listener = (_event: Electron.IpcRendererEvent, status: TabletInkStatus) =>
+			callback(status);
+		ipcRenderer.on("tablet-ink-status-changed", listener);
+		return () => ipcRenderer.removeListener("tablet-ink-status-changed", listener);
+	},
 	onSelectedSourceChanged: (callback: (source: ProcessedDesktopSource | null) => void) => {
 		const listener = (
 			_event: Electron.IpcRendererEvent,
@@ -668,8 +683,8 @@ contextBridge.exposeInMainWorld("electronAPI", {
 	getLastNativeCaptureDiagnostics: () => {
 		return ipcRenderer.invoke("get-last-native-capture-diagnostics");
 	},
-	pauseNativeScreenRecording: () => {
-		return invokeWithDiagnostics("pause-native-screen-recording");
+	pauseNativeScreenRecording: (preserveTabletInk?: boolean) => {
+		return invokeWithDiagnostics("pause-native-screen-recording", preserveTabletInk);
 	},
 	resumeNativeScreenRecording: () => {
 		return invokeWithDiagnostics("resume-native-screen-recording");

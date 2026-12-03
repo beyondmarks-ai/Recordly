@@ -9,6 +9,12 @@ const mocks = vi.hoisted(() => ({
 	validate: vi.fn(),
 
 	selected: vi.fn(),
+	startInk: vi.fn(),
+	inkStatus: { enabled: false, connected: false },
+	displays: [] as {
+		id: number;
+		bounds: { x: number; y: number; width: number; height: number };
+	}[],
 	recording: false,
 	currentSource: null as Record<string, unknown> | null,
 	create: vi.fn(),
@@ -18,6 +24,7 @@ const mocks = vi.hoisted(() => ({
 	windows: [] as object[],
 }));
 vi.mock("electron", () => ({
+	app: { commandLine: { hasSwitch: () => false } },
 	ipcMain: {
 		handle: (name: string, handler: (...args: unknown[]) => unknown) =>
 			mocks.handlers.set(name, handler),
@@ -30,6 +37,12 @@ vi.mock("../../windows", () => ({
 		{ isDestroyed: () => false, webContents: { send: mocks.broadcast } },
 	],
 	isCapturePickerWebContents: (sender: object) => mocks.windows.includes(sender),
+	getHudOverlayWindow: () => ({ webContents: mocks.overlay }),
+}));
+vi.mock("../../tabletInk", () => ({
+	getTabletInkStatus: () => mocks.inkStatus,
+	startTabletInk: mocks.startInk,
+	stopTabletInk: vi.fn(),
 }));
 vi.mock("../windowResize", () => ({ resizeCaptureWindow: mocks.resize }));
 vi.mock("../captureSelection", () => ({
@@ -48,7 +61,7 @@ vi.mock("../state", () => ({
 }));
 vi.mock("../utils", () => ({
 	getScreen: () => ({
-		getAllDisplays: () => [{ id: 1, bounds: { x: 0, y: 0, width: 1440, height: 1000 } }],
+		getAllDisplays: () => mocks.displays,
 		getPrimaryDisplay: () => ({ id: 1 }),
 		getCursorScreenPoint: () => ({ x: 0, y: 0 }),
 	}),
@@ -70,6 +83,11 @@ beforeEach(() => {
 	vi.clearAllMocks();
 	mocks.handlers.clear();
 	mocks.currentSource = null;
+	mocks.displays = [{ id: 1, bounds: { x: 0, y: 0, width: 1440, height: 1000 } }];
+	mocks.inkStatus = { enabled: false, connected: false };
+	mocks.selected.mockImplementation((source) => {
+		mocks.currentSource = source;
+	});
 	mocks.recording = false;
 	mocks.windows = [mocks.overlay];
 	Object.defineProperty(process, "platform", { value: "darwin" });
@@ -79,6 +97,32 @@ beforeEach(() => {
 });
 const call = (name: string, sender: object, input?: unknown) =>
 	mocks.handlers.get(name)!({ sender }, input);
+
+it("commits the extended screen source before allowing the Tablet pen receiver to connect", async () => {
+	Object.defineProperty(process, "platform", { value: "win32" });
+	mocks.displays.push({ id: 2, bounds: { x: 1440, y: 0, width: 2560, height: 1600 } });
+	mocks.startInk.mockImplementationOnce(async () => {
+		expect(mocks.currentSource).toMatchObject({ sourceType: "screen", display_id: "2" });
+		mocks.inkStatus = { enabled: true, connected: true };
+	});
+	expect(await call("set-tablet-ink-enabled", mocks.overlay, true)).toEqual({
+		enabled: true,
+		connected: true,
+	});
+});
+
+it("uses the primary screen when Windows exposes one shared display", async () => {
+	Object.defineProperty(process, "platform", { value: "win32" });
+	mocks.startInk.mockImplementationOnce(async () => {
+		expect(mocks.currentSource).toMatchObject({ sourceType: "screen", display_id: "1" });
+		mocks.inkStatus = { enabled: true, connected: true };
+	});
+	expect(await call("set-tablet-ink-enabled", mocks.overlay, true)).toEqual({
+		enabled: true,
+		connected: true,
+	});
+});
+
 describe("selection-only picker IPC", () => {
 	it("ignores completion from other windows and forces selection-only completion", async () => {
 		const pending = call("pick-capture-target", mocks.outsider);

@@ -49,8 +49,10 @@ import {
 } from "../state";
 import { getScreen } from "../utils";
 import {
+	captureHeldRecordingZoomFocus,
 	captureRecordingZoomMarker,
 	clearActiveCursorTelemetry,
+	endHeldRecordingZoom,
 	getCursorCaptureElapsedMs,
 	getNormalizedCursorPoint,
 	normalizeCursorTelemetrySamples,
@@ -207,6 +209,65 @@ describe("cursor telemetry pause clock", () => {
 			);
 		} finally {
 			setIsCursorCaptureActive(false);
+		}
+	});
+
+	it("records the sampled pointer only during a pointer hold and preserves caret zoom", async () => {
+		const screen = getScreen();
+		const pointer = vi.fn(() => ({ x: 0, y: 0 }));
+		vi.mocked(getScreen).mockReturnValue({
+			...screen,
+			getCursorScreenPoint: pointer,
+			getDisplayNearestPoint: () => ({ bounds: { x: 0, y: 0, width: 100, height: 100 } }),
+		} as ReturnType<typeof getScreen>);
+		const clock = vi.spyOn(Date, "now");
+		setIsCursorCaptureActive(true);
+		try {
+			expect(captureRecordingZoomMarker(1100, { x: 20, y: 30 }, "pointer")).toBe(true);
+			clock.mockReturnValue(1133);
+			pointer.mockReturnValue({ x: 40, y: 60 });
+			sampleCursorPoint();
+			clock.mockReturnValue(1166);
+			sampleCursorPoint();
+			captureHeldRecordingZoomFocus(1180, { x: 90, y: 90 });
+			clock.mockReturnValue(1199);
+			pointer.mockReturnValue({ x: 60, y: 40 });
+			sampleCursorPoint();
+			endHeldRecordingZoom(1200);
+			clock.mockReturnValue(1233);
+			sampleCursorPoint();
+			expect(captureRecordingZoomMarker(1300, { x: 10, y: 10 }, "caret")).toBe(true);
+			clock.mockReturnValue(1320);
+			sampleCursorPoint();
+			captureHeldRecordingZoomFocus(1350, { x: 35, y: 45 });
+			endHeldRecordingZoom(1400);
+			snapshotCursorTelemetryForPersistence();
+			await persistPendingCursorTelemetry("/tmp/recording.mp4");
+			const saved = normalizeCursorTelemetrySamples(JSON.parse(writeFile.mock.calls[0][1]));
+			expect(
+				saved.filter((sample) => sample.interactionType === "manual-zoom"),
+			).toMatchObject([
+				{
+					timeMs: 100,
+					cx: 0.2,
+					cy: 0.3,
+					zoomHold: {
+						endMs: 200,
+						focusPath: [
+							{ offsetMs: 33, cx: 0.4, cy: 0.6 },
+							{ offsetMs: 99, cx: 0.6, cy: 0.4 },
+						],
+					},
+				},
+				{
+					timeMs: 300,
+					zoomHold: { endMs: 400, focusPath: [{ offsetMs: 50, cx: 0.35, cy: 0.45 }] },
+				},
+			]);
+		} finally {
+			clock.mockRestore();
+			setIsCursorCaptureActive(false);
+			vi.mocked(getScreen).mockReset();
 		}
 	});
 

@@ -22,6 +22,10 @@ vi.mock("../../../appPaths", () => ({
 	USER_DATA_PATH: "/recordly-user",
 	RECORDINGS_DIR: "/recordly-recordings",
 }));
+vi.mock("../../../tabletInk", () => ({
+	clearTabletInkForSource: vi.fn(),
+	tabletInkSnapshotForSource: vi.fn(),
+}));
 vi.mock("../../project/manager", () => ({
 	normalizeVideoSourcePath: (value: string) =>
 		value.startsWith("file://") ? fileURLToPath(value) : value.trim() || null,

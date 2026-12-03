@@ -89,14 +89,20 @@ export function useZoomRegionCommands({
 	);
 
 	const handleZoomSuggested = useCallback(
-		(span: Span, focus: ZoomFocus, mode: ZoomMode = "auto") => {
+		(
+			span: Span,
+			focus: ZoomFocus,
+			mode: ZoomMode = "auto",
+			focusPath?: ZoomRegion["focusPath"],
+		) => {
 			const depth = mode === "manual" ? DEFAULT_ZOOM_DEPTH : DEFAULT_AUTO_ZOOM_DEPTH;
 			const newRegion: ZoomRegion = {
 				id: `zoom-${nextZoomIdRef.current++}`,
 				startMs: Math.round(span.start),
 				endMs: Math.round(span.end),
 				depth,
-				focus: clampFocusToDepth(focus, depth),
+				focus: focusPath ? focus : clampFocusToDepth(focus, depth),
+				focusPath,
 				focusSpace: "source",
 				mode,
 			};
@@ -129,6 +135,7 @@ export function useZoomRegionCommands({
 						? {
 								...region,
 								focus: clampFocusToDepth(focus, region.depth),
+								focusPath: undefined,
 								focusSpace: "viewport",
 							}
 						: region,

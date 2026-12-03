@@ -207,6 +207,24 @@ export async function getFfmpegBinaryPath(): Promise<string> {
 	);
 }
 
+export async function getTabletPenFfmpegBinaryPath(): Promise<string> {
+	const local = process.env.LOCALAPPDATA;
+	const managed = local
+		? path.join(local, "Recordly", "tablet-tools", "ffmpeg", "bin", "ffmpeg.exe")
+		: null;
+	const preferred = await getFfmpegBinaryPath().catch(() => null);
+	for (const candidate of new Set([
+		preferred,
+		managed,
+		await resolveSystemBinaryPath("ffmpeg"),
+	])) {
+		if (!candidate) continue;
+		const filters = await readCommandOutput(candidate, ["-hide_banner", "-filters"]);
+		if (/^\s*[TSC.]+\s+ass\s/m.test(filters ?? "")) return candidate;
+	}
+	throw new Error("Run Set up Recordly Tablet Pen to install the video tools for recording ink.");
+}
+
 export function getFfprobeBinaryPath(): Promise<string> {
 	const sourceBuilt =
 		process.platform === "linux"

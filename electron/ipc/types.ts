@@ -147,6 +147,7 @@ export interface CursorTelemetryPoint {
 	/** Compositor visibility transition. Missing values retain the current state. */
 	cursorVisible?: boolean;
 	interactionType?: CursorInteractionType;
+	zoomHold?: import("../../src/shared/recordingZoom").ZoomHold;
 	/** Button whose down/up transition this sample records. */
 	mouseButton?: 1 | 2 | 3;
 	cursorType?: CursorVisualType;

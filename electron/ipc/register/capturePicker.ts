@@ -1,16 +1,18 @@
-import { ipcMain } from "electron";
+import { app, ipcMain, type WebContents } from "electron";
 import type { SourceListPickResult } from "../../sourceListPicker";
+import { getTabletInkStatus, startTabletInk, stopTabletInk } from "../../tabletInk";
 import {
 	closeCapturePickerWindows,
 	createCapturePickerWindows,
 	getCapturePickerWindows,
+	getHudOverlayWindow,
 	isCapturePickerWebContents,
 } from "../../windows";
 import { listCapturePickerWindows } from "../capturePickerSources";
 import { validateCaptureSource } from "../captureSelection";
 import { stopWindowBoundsCapture } from "../cursor/bounds";
 import { createAreaSource, createWindowSource, normalizeCapturePick } from "../sourceArea";
-import { isCursorCaptureActive, setSelectedSource } from "../state";
+import { isCursorCaptureActive, selectedSource, setSelectedSource } from "../state";
 import type { CapturePick, CapturePickerWindow, SelectedSource } from "../types";
 import { getScreen } from "../utils";
 import { resizeCaptureWindow } from "../windowResize";
@@ -55,6 +57,76 @@ export function registerCapturePickerHandlers({
 }: {
 	pickSourceList: () => Promise<SourceListPickResult>;
 }) {
+	let enablingTabletInk = false;
+	let tabletInkAutoStarted = false;
+	const setTabletInkEnabled = async (sender: WebContents, enabled: unknown) => {
+		const before = getTabletInkStatus();
+		if (
+			process.platform !== "win32" ||
+			sender !== getHudOverlayWindow()?.webContents ||
+			typeof enabled !== "boolean" ||
+			isCursorCaptureActive ||
+			enablingTabletInk
+		)
+			return before;
+		if (!enabled) {
+			stopTabletInk();
+			return getTabletInkStatus();
+		}
+		const displayApi = getScreen();
+		const primary = displayApi.getPrimaryDisplay();
+		const extended = displayApi.getAllDisplays().filter((display) => display.id !== primary.id);
+		const display =
+			extended.find(
+				(entry) =>
+					selectedSource?.sourceType === "screen" &&
+					selectedSource.display_id === String(entry.id),
+			) ??
+			(extended.length === 0 ? primary : extended.length === 1 ? extended[0] : undefined);
+		if (!display)
+			return {
+				...before,
+				message: "Choose the whole tablet display in the source picker first.",
+			};
+
+		enablingTabletInk = true;
+		const previousSource = selectedSource;
+		let tabletSource: SelectedSource | null = null;
+		try {
+			tabletSource = await createScreenSource(display.id);
+			if (!tabletSource || isCursorCaptureActive || selectedSource !== previousSource)
+				return { ...before, message: "The tablet display is unavailable." };
+			setSelectedSource(tabletSource);
+			broadcastSelectedSourceChange();
+			stopWindowBoundsCapture();
+			await startTabletInk(display);
+			return getTabletInkStatus();
+		} catch (error) {
+			if (tabletSource && selectedSource === tabletSource) {
+				setSelectedSource(previousSource);
+				broadcastSelectedSourceChange();
+			}
+			console.warn("Unable to start Tablet pen", error);
+			return { ...getTabletInkStatus(), message: "Could not start the Tablet pen receiver." };
+		} finally {
+			enablingTabletInk = false;
+		}
+	};
+	ipcMain.handle("set-tablet-ink-enabled", (event, enabled) =>
+		setTabletInkEnabled(event.sender, enabled),
+	);
+	ipcMain.handle("get-tablet-ink-status", (event) => {
+		if (
+			!tabletInkAutoStarted &&
+			event.sender === getHudOverlayWindow()?.webContents &&
+			app.commandLine.hasSwitch("tablet-pen")
+		) {
+			tabletInkAutoStarted = true;
+			return setTabletInkEnabled(event.sender, true);
+		}
+		return getTabletInkStatus();
+	});
+
 	let resolvePendingPick: ((pick: CapturePick | null) => void) | null = null;
 	let pickableWindows: Promise<CapturePickerWindow[]> = Promise.resolve([]);
 

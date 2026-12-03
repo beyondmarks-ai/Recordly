@@ -1,4 +1,6 @@
 import { once } from "node:events";
+import { takeTabletInkTimeline } from "../../../tabletInkTimeline";
+import { applyTabletInkVideo } from "../../../tabletInkVideo";
 import {
 	persistPendingCursorTelemetry,
 	snapshotCursorTelemetryForPersistence,
@@ -49,6 +51,16 @@ const WINDOWS_CAPTURE_CLOSE_GRACE_MS = 1_000;
 
 export async function stopWindowsCapture() {
 	const proc = windowsCaptureProcess;
+	const inkTimeline = proc ? takeTabletInkTimeline() : undefined;
+	const finishInk = async (videoPath: string) => {
+		if (!inkTimeline) return;
+		try {
+			await applyTabletInkVideo(videoPath, inkTimeline);
+		} catch (error) {
+			console.warn("Could not add Tablet pen marks to recording", error);
+			return "The Windows recording was saved, but Tablet pen marks could not be added.";
+		}
+	};
 	const sourceType = selectedSource?.sourceType;
 	const startedAt = performance.now();
 	let stopStage: NativeCaptureDiagnostics["stopStage"] = "request-helper-stop";
@@ -116,6 +128,7 @@ export async function stopWindowsCapture() {
 			}
 		}
 		stopStage = "validate-recording";
+		const inkWarning = await finishInk(finalVideoPath);
 		const validation = await validateRecordedVideo(finalVideoPath);
 
 		setWindowsCaptureProcess(null);
@@ -169,7 +182,9 @@ export async function stopWindowsCapture() {
 				? {
 						error: `Recording interrupted: ${interruption}. A partial recording was saved.`,
 					}
-				: {}),
+				: inkWarning
+					? { error: inkWarning }
+					: {}),
 		};
 	} catch (error) {
 		console.error("Failed to stop native Windows capture:", error);
@@ -237,6 +252,7 @@ export async function stopWindowsCapture() {
 
 		if (fallbackPath) {
 			try {
+				const inkWarning = await finishInk(fallbackPath);
 				const validation = await validateRecordedVideo(fallbackPath);
 				setWindowsPendingVideoPath(fallbackPath);
 				setWindowsCaptureTargetPath(null);
@@ -271,7 +287,11 @@ export async function stopWindowsCapture() {
 						recoveredAfterStopFailure: true,
 					},
 				});
-				return { success: true, path: fallbackPath };
+				return {
+					success: true,
+					path: fallbackPath,
+					...(inkWarning ? { error: inkWarning } : {}),
+				};
 			} catch {
 				// File is absent or failed validation.
 			}

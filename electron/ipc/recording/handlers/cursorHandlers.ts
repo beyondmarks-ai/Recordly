@@ -95,7 +95,12 @@ export function registerCursorHandlers() {
 					samples: samples.filter((sample) => sample.interactionType !== "manual-zoom"),
 					recordingZoomMarkers: samples
 						.filter((sample) => sample.interactionType === "manual-zoom")
-						.map(({ timeMs, cx, cy }) => ({ timeMs, cx, cy })),
+						.map(({ timeMs, cx, cy, zoomHold }) => ({
+							timeMs,
+							cx,
+							cy,
+							...(zoomHold ? { zoomHold } : {}),
+						})),
 				};
 			}
 

@@ -2,6 +2,8 @@ import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
 import path from "node:path";
 import { createInterface } from "node:readline";
 import { app } from "electron";
+import { tabletInkSnapshotForSource } from "../../../tabletInk";
+import { beginTabletInkTimeline } from "../../../tabletInkTimeline";
 import { getMonitorHandles } from "../../monitorResolver";
 import { getWindowsCaptureExePath } from "../../paths/binaries";
 import {
@@ -230,6 +232,7 @@ export async function startWindowsCapture(
 		}
 
 		const captureStart = await waitForWindowsCaptureStart(wcProc);
+		beginTabletInkTimeline(tabletInkSnapshotForSource(source));
 		const { captureSize } = captureStart;
 		const systemAudioCaptureUnavailable =
 			options?.capturesSystemAudio === true && captureStart.systemAudioCaptureUnavailable;

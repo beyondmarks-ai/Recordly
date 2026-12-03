@@ -1,5 +1,6 @@
 import fs from "node:fs/promises";
 import { isCursorVisualType } from "../../../src/shared/cursorVisualTypes";
+import { normalizeZoomFocusPath, type ZoomHold } from "../../../src/shared/recordingZoom";
 import {
 	CURSOR_SAMPLE_INTERVAL_MS,
 	CURSOR_TELEMETRY_VERSION,
@@ -30,6 +31,7 @@ import type { CursorInteractionType, CursorTelemetryPoint, CursorVisualType } fr
 import { getScreen, getTelemetryPathForVideo } from "../utils";
 
 let activeRecordingZoomMarkers: CursorTelemetryPoint[] = [];
+let activeHeldZoom: { timeMs: number; follow: "caret" | "pointer"; zoomHold: ZoomHold } | undefined;
 
 export function clamp(value: number, min: number, max: number) {
 	return Math.min(max, Math.max(min, value));
@@ -53,6 +55,10 @@ export function normalizeCursorTelemetrySamples(rawSamples: unknown): CursorTele
 		.filter((sample: unknown) => Boolean(sample && typeof sample === "object"))
 		.map((sample: unknown) => {
 			const point = sample as Partial<CursorTelemetryPoint>;
+			const focusPath =
+				point.interactionType === "manual-zoom"
+					? normalizeZoomFocusPath(point.zoomHold?.focusPath)
+					: undefined;
 			return {
 				timeMs:
 					typeof point.timeMs === "number" && Number.isFinite(point.timeMs)
@@ -80,6 +86,17 @@ export function normalizeCursorTelemetrySamples(rawSamples: unknown): CursorTele
 					? { mouseButton: point.mouseButton }
 					: {}),
 				cursorType: isCursorVisualType(point.cursorType) ? point.cursorType : undefined,
+				...(focusPath
+					? {
+							zoomHold: {
+								focusPath,
+								...(typeof point.zoomHold?.endMs === "number" &&
+								Number.isFinite(point.zoomHold.endMs)
+									? { endMs: point.zoomHold.endMs }
+									: {}),
+							},
+						}
+					: {}),
 				...(typeof point.cursorVisible === "boolean"
 					? { cursorVisible: point.cursorVisible }
 					: {}),
@@ -116,6 +133,7 @@ export function stopCursorCapture() {
 export function clearActiveCursorTelemetry() {
 	setActiveCursorSamples([]);
 	activeRecordingZoomMarkers = [];
+	activeHeldZoom = undefined;
 }
 
 export function resetCursorCaptureClock() {
@@ -149,6 +167,7 @@ export function pauseCursorCapture(pausedAtMs: number) {
 		return;
 	}
 
+	endHeldRecordingZoom(pausedAtMs);
 	releaseHeldCursorButtons(getCursorCaptureElapsedMs(pausedAtMs));
 	setCursorCapturePauseStartedAtMs(pausedAtMs);
 }
@@ -159,6 +178,7 @@ export function pauseCursorCaptureAtBoundary(pausedAtMs: number) {
 	}
 
 	const pausedElapsedMs = getCursorCaptureElapsedMs(pausedAtMs);
+	endHeldRecordingZoom(pausedAtMs);
 	setActiveCursorSamples(
 		activeCursorSamples.filter((sample) => sample.timeMs <= pausedElapsedMs),
 	);
@@ -199,9 +219,9 @@ export function getCursorCaptureElapsedMs(nowMs = Date.now()) {
 	);
 }
 
-export function getNormalizedCursorPoint() {
+export function getNormalizedCursorPoint(cursorPoint?: Electron.Point) {
 	const screen = getScreen();
-	const screenCursor = screen.getCursorScreenPoint();
+	const screenCursor = cursorPoint ?? screen.getCursorScreenPoint();
 	const isWindowSource = selectedSource?.id?.startsWith("window:") === true;
 	if (isWindowSource && process.platform === "win32" && windowsNativeCaptureActive) {
 		const captureSize = windowsWindowCaptureSize;
@@ -313,19 +333,71 @@ export function pushCursorSample(
 export function sampleCursorPoint() {
 	const point = getNormalizedCursorPoint();
 	if (!point) return;
-	pushCursorSample(point.cx, point.cy, getCursorCaptureElapsedMs(), "move");
+	const timeMs = getCursorCaptureElapsedMs();
+	pushCursorSample(point.cx, point.cy, timeMs, "move");
+	if (activeHeldZoom?.follow === "pointer") appendHeldZoomFocus(activeHeldZoom, timeMs, point);
 }
 
-export function captureRecordingZoomMarker(nowMs = Date.now()) {
+export function captureRecordingZoomMarker(
+	nowMs = Date.now(),
+	cursorPoint?: Electron.Point,
+	follow?: "caret" | "pointer",
+) {
 	if (!isCursorCaptureActive || isCursorCapturePaused()) return false;
-	const point = getNormalizedCursorPoint();
+	if (activeHeldZoom) {
+		if (!follow) return false;
+		endHeldRecordingZoom(nowMs);
+	}
+	const point = getNormalizedCursorPoint(cursorPoint);
 	if (!point) return false;
-	activeRecordingZoomMarkers.push({
+	const marker: CursorTelemetryPoint = {
 		...point,
 		timeMs: getCursorCaptureElapsedMs(nowMs),
 		interactionType: "manual-zoom",
-	});
+	};
+	if (follow) {
+		const zoomHold = { focusPath: [] };
+		marker.zoomHold = zoomHold;
+		activeHeldZoom = { timeMs: marker.timeMs, follow, zoomHold };
+	}
+	activeRecordingZoomMarkers.push(marker);
 	return true;
+}
+
+export function captureHeldRecordingZoomFocus(nowMs: number, cursorPoint: Electron.Point) {
+	const hold = activeHeldZoom;
+	if (hold?.follow !== "caret" || !isCursorCaptureActive || isCursorCapturePaused()) return;
+	const point = getNormalizedCursorPoint(cursorPoint);
+	if (point) appendHeldZoomFocus(hold, getCursorCaptureElapsedMs(nowMs), point);
+}
+
+function appendHeldZoomFocus(
+	hold: NonNullable<typeof activeHeldZoom>,
+	timeMs: number,
+	point: { cx: number; cy: number },
+) {
+	const offsetMs = timeMs - hold.timeMs;
+	if (offsetMs <= 0) return;
+	const path = hold.zoomHold.focusPath;
+	const previous = path[path.length - 1];
+	if (
+		previous &&
+		(offsetMs <= previous.offsetMs || (previous.cx === point.cx && previous.cy === point.cy))
+	)
+		return;
+	path.push({ ...point, offsetMs });
+}
+
+export function endHeldRecordingZoom(nowMs: number) {
+	const hold = activeHeldZoom;
+	activeHeldZoom = undefined;
+	if (hold) {
+		const endMs = Math.max(hold.timeMs, getCursorCaptureElapsedMs(nowMs));
+		hold.zoomHold.endMs = endMs;
+		hold.zoomHold.focusPath = hold.zoomHold.focusPath.filter(
+			(point) => point.offsetMs < endMs - hold.timeMs,
+		);
+	}
 }
 
 export async function persistPendingCursorTelemetry(videoPath: string) {

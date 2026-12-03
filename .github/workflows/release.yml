@@ -38,6 +38,8 @@ concurrency:
 jobs:
   prepare-release:
     name: Prepare release
+    # Tablet releases use their separately built Windows installer.
+    if: github.event_name == 'workflow_dispatch' || !startsWith(github.event.release.tag_name, 'tablet-v')
     runs-on: ubuntu-latest
     outputs:
       tag_name: ${{ steps.prepare.outputs.tag_name }}

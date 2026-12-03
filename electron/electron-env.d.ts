@@ -315,6 +315,13 @@ interface Window {
 		/** Reveals the picker window once it has painted its first state. */
 		capturePickerReady: () => void;
 		getSelectedSource: () => Promise<ProcessedDesktopSource | null>;
+		getTabletInkStatus: () => Promise<import("../src/shared/tabletInk").TabletInkStatus>;
+		setTabletInkEnabled: (
+			enabled: boolean,
+		) => Promise<import("../src/shared/tabletInk").TabletInkStatus>;
+		onTabletInkStatusChanged: (
+			callback: (status: import("../src/shared/tabletInk").TabletInkStatus) => void,
+		) => () => void;
 		onSelectedSourceChanged: (
 			callback: (source: ProcessedDesktopSource | null) => void,
 		) => () => void;
@@ -361,7 +368,7 @@ interface Window {
 			success: boolean;
 			diagnostics?: NativeCaptureDiagnostics | null;
 		}>;
-		pauseNativeScreenRecording: () => Promise<{
+		pauseNativeScreenRecording: (preserveTabletInk?: boolean) => Promise<{
 			success: boolean;
 			message?: string;
 			error?: string;
@@ -712,7 +719,7 @@ interface Window {
 		getCursorTelemetry: (videoPath?: string) => Promise<{
 			success: boolean;
 			samples: CursorTelemetryPoint[];
-			recordingZoomMarkers?: Pick<CursorTelemetryPoint, "timeMs" | "cx" | "cy">[];
+			recordingZoomMarkers?: import("../src/shared/recordingZoom").RecordingZoomMarker[];
 			message?: string;
 			error?: string;
 		}>;

@@ -1,6 +1,8 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { ipcMain } from "electron";
+import { clearTabletInkForSource, tabletInkSnapshotForSource } from "../../../tabletInk";
+import { pauseTabletInkTimeline, resumeTabletInkTimeline } from "../../../tabletInkTimeline";
 import { isTrustedRenderer } from "../../../trustedRenderer";
 import { COMPANION_AUDIO_LAYOUTS } from "../../constants";
 import { normalizeVideoSourcePath, resolveApprovedLocalMediaPath } from "../../project/manager";
@@ -10,6 +12,7 @@ import {
 	nativeCapturePaused,
 	nativeCaptureProcess,
 	nativeScreenRecordingActive,
+	selectedSource,
 	setNativeCapturePaused,
 	setWindowsCapturePaused,
 	windowsCapturePaused,
@@ -94,7 +97,7 @@ export function registerNativeControls(
 		};
 	});
 
-	ipcMain.handle("pause-native-screen-recording", async (event) => {
+	ipcMain.handle("pause-native-screen-recording", async (event, preserveTabletInk?: boolean) => {
 		if (!isTrustedRenderer(event)) throw new Error("Untrusted recording caller");
 		if (process.platform === "win32") {
 			if (!windowsNativeCaptureActive || !windowsCaptureProcess) {
@@ -107,6 +110,8 @@ export function registerNativeControls(
 
 			try {
 				await sendNativeCaptureCommand(windowsCaptureProcess, "pause\n");
+				pauseTabletInkTimeline();
+				if (preserveTabletInk !== true) clearTabletInkForSource(selectedSource);
 				setWindowsCapturePaused(true);
 				return { success: true };
 			} catch (error) {
@@ -163,6 +168,7 @@ export function registerNativeControls(
 
 			try {
 				await sendNativeCaptureCommand(windowsCaptureProcess, "resume\n");
+				resumeTabletInkTimeline(tabletInkSnapshotForSource(selectedSource));
 				setWindowsCapturePaused(false);
 				return { success: true };
 			} catch (error) {

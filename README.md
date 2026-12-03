@@ -1,3 +1,5 @@
+# Recordly
+
 Language: EN | [简中](README.zh-CN.md)
 
 <p align="center">
@@ -78,7 +80,9 @@ Use drag-and-drop timeline tools for zooms, trims, speed regions, annotations, e
 - Record an entire display or a single app window
 - Jump directly from recording into the editor
 - Capture microphone audio and system audio
-- Press Ctrl+Alt+Z (Cmd+Option+Z on macOS) while recording to mark a zoom at the pointer
+- Hold Caps Lock on Windows to record a zoom that starts at the pointer and follows the text caret while typing. Release the key to end the zoom.
+- Hold the left Alt key on Windows to record a zoom that follows the pointer. Release Alt to zoom back out.
+- Press Ctrl+Alt+Z (Cmd+Option+Z on macOS) to place a short zoom at the pointer while recording
 - Use native capture backends where supported
 - Resume editing from saved `.recordly` project files
 - Open existing recordings or existing project files from the app
@@ -168,6 +172,10 @@ Use drag-and-drop timeline tools for zooms, trims, speed regions, annotations, e
 ---
 
 # Installation
+
+## Windows tablet build
+
+This build adds Galaxy tablet pen input and Windows shortcuts for following the typing caret or mouse pointer in a recording. Download the x64 installer from the [tablet build releases](https://github.com/beyondmarks-ai/Recordly/releases), then follow the [tablet setup instructions](tablet-ink/README.md).
 
 ## Download a build
 

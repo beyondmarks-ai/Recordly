@@ -19,6 +19,54 @@ const region: ZoomRegion = {
 };
 
 describe("resolveSceneZoomTarget", () => {
+	it("follows a recorded caret across a line wrap and eases out after release", () => {
+		const held: ZoomRegion = {
+			...region,
+			startMs: 200,
+			endMs: 4800,
+			focus: { cx: 0.45, cy: 0.45 },
+			focusPath: [
+				{ offsetMs: 1600, cx: 0.58, cy: 0.45 },
+				{ offsetMs: 2400, cx: 0.4, cy: 0.56 },
+			],
+		};
+		const at = (timeMs: number) =>
+			resolveSceneZoomTarget({
+				zoomRegions: [held],
+				timeMs,
+				connectZooms: true,
+				cursorFollowCamera: createCursorFollowCameraState(),
+			});
+		expect(at(1500).focus).toEqual({ cx: 0.45, cy: 0.45 });
+		expect(at(2200).focus).toMatchObject({ cx: 0.58, cy: 0.45 });
+		expect(at(4700).focus).toMatchObject({ cx: 0.4, cy: 0.56 });
+		expect(at(4799).progress).toBe(1);
+		expect(at(4800).progress).toBe(1);
+		expect(at(5050).progress).toBeCloseTo(0.5);
+		expect(at(5050).focus).toEqual(at(4800).focus);
+		expect(at(5300)).toMatchObject({ scale: 1, progress: 0 });
+	});
+
+	it("finishes releasing a recorded zoom before the next zoom starts", () => {
+		const held: ZoomRegion = { ...region, focusPath: [] };
+		const next: ZoomRegion = {
+			...held,
+			id: "next",
+			startMs: held.endMs + 200,
+			endMs: 7000,
+			focus: { cx: 0.35, cy: 0.65 },
+		};
+		const at = (timeMs: number) =>
+			resolveSceneZoomTarget({
+				zoomRegions: [held, next],
+				timeMs,
+				cursorFollowCamera: createCursorFollowCameraState(),
+			});
+		expect(at(4100).progress).toBeCloseTo(0.5);
+		expect(at(4200).progress).toBe(0);
+		expect(at(4250).focus).toEqual(next.focus);
+	});
+
 	const sourceCrop = { x: 0.5, y: 0.2, width: 0.5, height: 0.6 };
 	const sourceFocus = { cx: 0.6, cy: 0.4 };
 	const croppedRegion: ZoomRegion = { ...region, mode: "auto", depth: 6, focus: sourceFocus };

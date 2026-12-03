@@ -35,8 +35,8 @@ export function getZoomPresentationTiming(options: ZoomPresentationOptions = {})
 
 export type ZoomPresentationTiming = ReturnType<typeof getZoomPresentationTiming>;
 
-/** Timeline edges are the authored motion bounds, including the full release.
- * Spring presets affect playback inside this interval, never its displayed size.
+/** Timeline edges show the authored interval. For a recorded hold, the right edge
+ * marks the key release and playback eases out from there.
  */
 export function getZoomDisplaySpan(span: Span, _timing: ZoomPresentationTiming): Span {
 	return { start: span.start, end: Math.max(span.start, span.end) };

@@ -153,6 +153,40 @@ function expectEnvelope(transform: Transform, timeMs: number, renderer: string) 
 
 describe("zoom duration across rendering paths", () => {
 	it.each([
+		24, 30, 60,
+	])("animates the end of a recorded hold in every renderer at %i fps", (fps) => {
+		const config = createConfig(fps);
+		config.zoomRegions = [
+			{
+				...region,
+				focusPath: [
+					{ offsetMs: 700, cx: 0.4, cy: 0.7 },
+					{ offsetMs: 2200, cx: 0.6, cy: 0.45 },
+				],
+			},
+		];
+		const renderers = createSequentialRenderers(config);
+		const native = getNativeStaticLayoutZoomTelemetry(config, layout, 5 * fps)!;
+		const releaseFrame = (region.endMs * fps) / 1000;
+		const scalesDuringRelease: number[] = [];
+		for (const [index, sample] of native.entries()) {
+			for (const [name, frame] of Object.entries(renderers)) {
+				expect(frame(sample.timeMs).scale, name).toBeCloseTo(sample.scale, 8);
+			}
+			if (sample.timeMs >= region.endMs - 50 && index <= releaseFrame)
+				expect(sample.scale).toBe(1.8);
+			if (index > releaseFrame && index < releaseFrame + fps / 2)
+				scalesDuringRelease.push(sample.scale);
+			if (index >= releaseFrame + fps / 2) expect(sample.scale).toBe(1);
+		}
+		expect(scalesDuringRelease).toHaveLength(fps / 2 - 1);
+		expect(scalesDuringRelease[0]).toBeLessThan(1.8);
+		expect(scalesDuringRelease.at(-1)).toBeGreaterThan(1);
+		for (let index = 1; index < scalesDuringRelease.length; index++)
+			expect(scalesDuringRelease[index]).toBeLessThan(scalesDuringRelease[index - 1]);
+	});
+
+	it.each([
 		false,
 		true,
 	])("matches weighted Cinematic motion in every renderer (connected: %s)", (connected) => {

@@ -4,6 +4,7 @@ import { app, BrowserWindow, desktopCapturer, ipcMain, systemPreferences } from 
 import { recordingEditorLoading } from "../../recordingEditorLoading";
 import { createRecordingEditorNavigation } from "../../recordingEditorNavigation";
 import { createSourceListPicker } from "../../sourceListPicker";
+import { tabletInkSourceChanged } from "../../tabletInk";
 import {
 	cancelHiddenHudRestoreOnActivation,
 	createHudOverlayWindow,
@@ -53,6 +54,7 @@ function normalizeDesktopSourceName(value: string) {
 }
 
 export function broadcastSelectedSourceChange() {
+	tabletInkSourceChanged(selectedSource);
 	recordingFocus.sourceChanged(selectedSource);
 	for (const window of BrowserWindow.getAllWindows()) {
 		if (!window.isDestroyed()) {

@@ -79,6 +79,23 @@ it("uses manual markers from the current take even when automatic zooms are disa
 	]);
 });
 
+it("adds an editable zoom for the full Caps Lock hold with its recorded caret path", () => {
+	const focusPath = [{ offsetMs: 1200, cx: 0.53, cy: 0.6 }];
+	const params = input({
+		cursorTelemetry: [],
+		recordingZoomMarkers: [
+			{ timeMs: 1000, cx: 0.4, cy: 0.5, zoomHold: { endMs: 4500, focusPath } },
+		],
+	});
+	expect(applyAutomaticZooms(params)).toBe(true);
+	expect(params.onZoomSuggested).toHaveBeenCalledWith(
+		{ start: 1000, end: 4500 },
+		{ cx: 0.4, cy: 0.5 },
+		"manual",
+		focusPath,
+	);
+});
+
 it("preserves imported sequences and clip edits made while cursor data was loading", () => {
 	const original = input().clipRegions[0];
 	for (const clipRegions of [

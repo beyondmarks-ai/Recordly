@@ -47,6 +47,7 @@ import {
 import { recordingFocus } from "./ipc/recording/focus";
 import { clearRecordingTrashUndo } from "./ipc/recording/library";
 import { setRecordingZoomShortcutActive } from "./ipc/recording/zoomShortcut";
+import { stopTabletInk } from "./tabletInk";
 import {
 	drainAppProcessDiagnostics,
 	installAppProcessDiagnostics,
@@ -1281,6 +1282,7 @@ function createSourceSelectorWindowWrapper() {
 // On macOS, applications and their menu bar stay active until the user quits
 // explicitly with Cmd + Q.
 app.on("before-quit", () => {
+	stopTabletInk();
 	recordingFocus.stop();
 	isAppQuitting = true;
 	authCallbacks.close();

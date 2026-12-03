@@ -162,7 +162,7 @@ export async function startNativeRecorder(
 			if (shouldWarmStartNativeCapture || shouldPostStartCountdown) {
 				nativeWarmStartActive.current = true;
 				if (shouldWarmStartNativeCapture) {
-					const pauseResult = await window.electronAPI.pauseNativeScreenRecording();
+					const pauseResult = await window.electronAPI.pauseNativeScreenRecording(true);
 					if (startWasCancelled()) return "finished";
 					if (!pauseResult.success) {
 						throw new Error(

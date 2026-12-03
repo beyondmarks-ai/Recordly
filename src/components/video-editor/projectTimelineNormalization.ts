@@ -1,3 +1,4 @@
+import { normalizeZoomFocusPath } from "@/shared/recordingZoom";
 import { closeClipGaps } from "./clipSequence";
 import type { ProjectEditorState } from "./projectPersistenceTypes";
 import { clamp, isFiniteNumber } from "./projectPersistenceUtils";
@@ -53,6 +54,9 @@ export function normalizeProjectTimeline(editor: Partial<ProjectEditorState>) {
 							region.focusSpace === "source" || region.focusSpace === "viewport"
 								? region.focusSpace
 								: undefined,
+						...(Array.isArray(region.focusPath)
+							? { focusPath: normalizeZoomFocusPath(region.focusPath) }
+							: {}),
 					};
 				})
 		: [];

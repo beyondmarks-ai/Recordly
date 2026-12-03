@@ -5,6 +5,7 @@ import {
 	MicrophoneIcon,
 	MicrophoneSlashIcon,
 	MonitorIcon,
+	Pen,
 	SpeakerHighIcon,
 	VideoCameraIcon,
 	VideoCameraSlashIcon,
@@ -12,6 +13,7 @@ import {
 } from "@/components/ui/icons";
 import { SlidingHighlight } from "@/components/ui/sliding-highlight";
 import { toast } from "@/components/ui/toast";
+import type { TabletInkStatus } from "@/shared/tabletInk";
 import { useScopedT } from "../../contexts/I18nContext";
 import { useMicrophoneDevices } from "../../hooks/useMicrophoneDevices";
 import { useScreenRecorder } from "../../hooks/useScreenRecorder";
@@ -93,6 +95,49 @@ function LaunchWindowContent() {
 
 	const { hudOverlayMousePassthroughSupported, platform, dragX11Window } =
 		useLaunchWindowSystemState(preparePermissions);
+	const [tabletInk, setTabletInk] = useState<TabletInkStatus>({
+		enabled: false,
+		connected: false,
+	});
+	const [switchingTabletInk, setSwitchingTabletInk] = useState(false);
+	useEffect(() => {
+		if (platform !== "win32" || !window.electronAPI?.getTabletInkStatus) return;
+		let active = true;
+		const update = (status: TabletInkStatus) => {
+			if (active) setTabletInk(status);
+		};
+		const unsubscribe = window.electronAPI.onTabletInkStatusChanged(update);
+		void window.electronAPI
+			.getTabletInkStatus()
+			.then(update)
+			.catch((error) => console.warn("Unable to read Tablet pen status", error));
+		return () => {
+			active = false;
+			unsubscribe();
+		};
+	}, [platform]);
+	const toggleTabletInk = async () => {
+		setSwitchingTabletInk(true);
+		try {
+			const status = await window.electronAPI.setTabletInkEnabled(!tabletInk.enabled);
+			setTabletInk(status);
+			if (status.message) toast.error(status.message);
+		} catch {
+			toast.error(t("recording.tabletInkError", "Could not change Tablet pen mode."));
+		} finally {
+			setSwitchingTabletInk(false);
+		}
+	};
+	const tabletInkLabel =
+		tabletInk.message ??
+		(tabletInk.enabled
+			? tabletInk.connected
+				? t("recording.tabletInkConnected", "Tablet pen connected")
+				: t(
+						"recording.tabletInkWaiting",
+						"Open Windows display in Chrome Ink on the USB tablet",
+					)
+			: t("recording.tabletInk", "Tablet pen"));
 	const webcamPopoverOpen = openId === "webcam";
 	const cameraPermission = useCameraPermission(platform, webcamPopoverOpen, webcamEnabled);
 	const cameraAllowed = cameraPermission === "granted";
@@ -365,7 +410,12 @@ function LaunchWindowContent() {
 			<RecordButton
 				countdownActive={countdownActive}
 				countdownDelay={countdownDelay}
-				disabled={isPickerPending || !sourceReady}
+				disabled={
+					isPickerPending ||
+					!sourceReady ||
+					switchingTabletInk ||
+					(tabletInk.enabled && !tabletInk.connected)
+				}
 				onRecord={hasSelectedSource ? toggleRecording : recordAfterPickingSource}
 				onCancel={() => void cancelPendingStart()}
 			/>
@@ -404,6 +454,25 @@ function LaunchWindowContent() {
 				</span>
 			)}
 			<span aria-hidden="true" className={styles.sourceDivider} />
+			{platform === "win32" &&
+				typeof window.electronAPI?.setTabletInkEnabled === "function" && (
+					<HudTooltip label={tabletInkLabel}>
+						<Button
+							variant="ghost"
+							size="icon"
+							className={`${styles.electronNoDrag} ${tabletInk.enabled ? "text-accent" : ""}`}
+							aria-label={t("recording.tabletInk", "Tablet pen")}
+							aria-pressed={tabletInk.enabled}
+							disabled={switchingTabletInk || isPickerPending || countdownActive}
+							onClick={() => void toggleTabletInk()}
+						>
+							<Pen
+								className="size-5"
+								weight={tabletInk.connected ? "fill" : "regular"}
+							/>
+						</Button>
+					</HudTooltip>
+				)}
 			<MicPopover
 				disabled={recording || countdownActive}
 				systemAudioEnabled={systemAudioEnabled}

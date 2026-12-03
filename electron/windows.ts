@@ -645,7 +645,11 @@ export function setHudRecordingPreparationActive(active: boolean) {
 	notifyEditorMode();
 }
 function notifyEditorMode() {
-	if (hudOverlayWindow && !hudOverlayWindow.webContents.isDestroyed()) {
+	if (
+		hudOverlayWindow &&
+		!hudOverlayWindow.isDestroyed() &&
+		!hudOverlayWindow.webContents.isDestroyed()
+	) {
 		hudOverlayWindow.webContents.send("editor-mode-changed", getHudEditorMode());
 	}
 }

@@ -36,6 +36,10 @@ vi.mock("electron", () => ({
 	shell: { showItemInFolder: vi.fn(), openExternal: vi.fn() },
 }));
 vi.mock("../../trustedRenderer", () => ({ isTrustedRenderer: mocks.trusted }));
+vi.mock("../../tabletInk", () => ({
+	clearTabletInkForSource: vi.fn(),
+	tabletInkSnapshotForSource: vi.fn(),
+}));
 
 vi.mock("../../windows", () => ({
 	beginHudCaptureProtection: vi.fn(),

@@ -102,6 +102,12 @@ export function useRecorderStartup(context: RecorderContext) {
 				micLabel,
 				webcamReady,
 			} = preparedStart;
+			const tabletInk = await window.electronAPI.getTabletInkStatus?.();
+			if (tabletInk?.enabled && (!tabletInk.connected || !useNativeWindowsCapture)) {
+				throw new Error(
+					"Tablet pen needs the USB tablet connected and Windows native screen capture available.",
+				);
+			}
 			usingLinuxPortal = selectedSource.id === LINUX_PORTAL_SOURCE_ID;
 			const useNativeCapture =
 				useNativeMacScreenCapture || useNativeWindowsCapture || useNativeLinuxPortalCapture;
@@ -151,6 +157,10 @@ export function useRecorderStartup(context: RecorderContext) {
 					return;
 				}
 				if (outcome === "finished" || startWasCancelled()) return;
+				if (tabletInk?.enabled)
+					throw new Error(
+						"Windows native screen capture could not start for Tablet pen.",
+					);
 				if (
 					outcome === "browser-fallback-needs-countdown" ||
 					(useNativeLinuxPortalCapture && !usingLinuxPortal)

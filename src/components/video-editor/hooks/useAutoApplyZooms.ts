@@ -1,4 +1,5 @@
 import type { Span } from "dnd-timeline";
+import type { ZoomFocusSample } from "@/shared/recordingZoom";
 import { useEffect, useRef } from "react";
 import { DEFAULT_ZOOM_BLOCK_DURATION_MS } from "../timeline/core/constants";
 import {
@@ -19,7 +20,12 @@ interface Input {
 	cursorTelemetry: CursorTelemetryPoint[];
 	cursorTelemetrySourcePath: string | null;
 	recordingZoomMarkers: RecordingZoomMarker[];
-	onZoomSuggested: (span: Span, focus: ZoomFocus, mode?: ZoomMode) => void;
+	onZoomSuggested: (
+		span: Span,
+		focus: ZoomFocus,
+		mode?: ZoomMode,
+		focusPath?: ZoomFocusSample[],
+	) => void;
 }
 
 /** Returns false while media or matching cursor data is still hydrating. */
@@ -46,7 +52,10 @@ export function applyAutomaticZooms(input: Input): boolean {
 	);
 	if (manual.length > 0) {
 		for (const region of manual) {
-			input.onZoomSuggested({ start: region.start, end: region.end }, region.focus, "manual");
+			const span = { start: region.start, end: region.end };
+			if (region.focusPath)
+				input.onZoomSuggested(span, region.focus, "manual", region.focusPath);
+			else input.onZoomSuggested(span, region.focus, "manual");
 		}
 		return true;
 	}

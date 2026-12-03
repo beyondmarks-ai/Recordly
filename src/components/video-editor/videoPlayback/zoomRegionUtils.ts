@@ -8,8 +8,10 @@ import {
 	ZOOM_DEPTH_SCALES,
 } from "../types";
 import { clampFocusToScale, projectZoomFocusToViewport } from "./focusUtils";
-import { easeOutZoom } from "./mathUtils";
+import { easeOutZoom, smoothStep } from "./mathUtils";
 import { getZoomTransitionDurationMs, sampleZoomTransition } from "./zoomTransition";
+
+const RECORDED_ZOOM_RELEASE_MS = 500;
 
 export type DominantRegionOptions = {
 	sourceCrop?: CropRegion;
@@ -44,42 +46,58 @@ function positiveDuration(value: number | undefined, fallback: number) {
 	return Number.isFinite(value) ? Math.max(1, value!) : fallback;
 }
 
+function entryDuration(region: Pick<ZoomRegion, "focusPath">, requested?: number) {
+	const duration = positiveDuration(requested, DEFAULT_ZOOM_IN_DURATION_MS);
+	return region.focusPath ? Math.min(180, duration) : duration;
+}
+
 /** Transition clocks are independent; short blocks overlap their ramps. */
 export function getZoomRegionTiming(
-	region: Pick<ZoomRegion, "startMs" | "endMs">,
+	region: Pick<ZoomRegion, "startMs" | "endMs" | "focusPath">,
 	options: Pick<DominantRegionOptions, "zoomInDurationMs" | "zoomOutDurationMs"> = {},
 ) {
 	const cinematic = isCinematicZoomMotion(options);
 	const zoomInDurationMs = getZoomTransitionDurationMs(
-		positiveDuration(options.zoomInDurationMs, DEFAULT_ZOOM_IN_DURATION_MS),
-		cinematic,
-	);
-	const zoomOutDurationMs = getZoomTransitionDurationMs(
-		positiveDuration(options.zoomOutDurationMs, DEFAULT_ZOOM_OUT_DURATION_MS),
+		entryDuration(region, options.zoomInDurationMs),
 		cinematic,
 	);
 	return {
 		zoomInEnd: region.startMs + zoomInDurationMs,
-		zoomOutStart: region.endMs - zoomOutDurationMs,
+		zoomOutStart: region.focusPath
+			? region.endMs
+			: region.endMs -
+				getZoomTransitionDurationMs(
+					positiveDuration(options.zoomOutDurationMs, DEFAULT_ZOOM_OUT_DURATION_MS),
+					cinematic,
+				),
+		zoomOutEnd: region.focusPath ? region.endMs + RECORDED_ZOOM_RELEASE_MS : region.endMs,
 	};
 }
 
 export function computeRegionStrength(
-	region: Pick<ZoomRegion, "startMs" | "endMs">,
+	region: Pick<ZoomRegion, "startMs" | "endMs" | "focusPath">,
 	timeMs: number,
 	options: Pick<DominantRegionOptions, "zoomInDurationMs" | "zoomOutDurationMs"> = {},
+	nextZoomStartMs?: number,
 ) {
-	if (timeMs <= region.startMs || timeMs >= region.endMs) {
+	if (timeMs <= region.startMs || region.endMs <= region.startMs) {
 		return 0;
 	}
-	const { zoomInEnd, zoomOutStart } = getZoomRegionTiming(region, options);
+	const { zoomInEnd, zoomOutStart, zoomOutEnd } = getZoomRegionTiming(region, options);
+	const end = Math.min(zoomOutEnd, nextZoomStartMs ?? zoomOutEnd);
+	if (timeMs >= end) return 0;
 	const cinematic = isCinematicZoomMotion(options);
 
 	const entry = sampleZoomTransition(
-		(timeMs - region.startMs) / (zoomInEnd - region.startMs),
-		positiveDuration(options.zoomInDurationMs, DEFAULT_ZOOM_IN_DURATION_MS),
+		(Math.min(timeMs, region.endMs) - region.startMs) / (zoomInEnd - region.startMs),
+		entryDuration(region, options.zoomInDurationMs),
 		cinematic,
 	);
+	if (region.focusPath) {
+		return timeMs <= zoomOutStart
+			? entry
+			: entry * (1 - smoothStep((timeMs - zoomOutStart) / (end - zoomOutStart)));
+	}
 	const exit = sampleZoomTransition(
 		(timeMs - zoomOutStart) / (region.endMs - zoomOutStart),
 		positiveDuration(options.zoomOutDurationMs, DEFAULT_ZOOM_OUT_DURATION_MS),
@@ -129,15 +147,16 @@ function sampleEnvelope(
 	timeMs: number,
 	pairs: ConnectedRegionPair[],
 	options: DominantRegionOptions,
+	nextZoomStartMs?: number,
 ) {
 	const chain = getChainRegion(region, pairs, options);
-	const strength = computeRegionStrength(chain, timeMs, options);
+	const strength = computeRegionStrength(chain, timeMs, options, nextZoomStartMs);
 	return {
 		strength,
 		zoomingOut:
 			strength > 0 &&
-			computeRegionStrength(chain, timeMs + 0.5, options) <
-				computeRegionStrength(chain, timeMs - 0.5, options),
+			computeRegionStrength(chain, timeMs + 0.5, options, nextZoomStartMs) <
+				computeRegionStrength(chain, timeMs - 0.5, options, nextZoomStartMs),
 	};
 }
 
@@ -145,10 +164,39 @@ function getResolvedFocus(
 	region: ZoomRegion,
 	zoomScale: number,
 	sourceCrop?: CropRegion,
+	timeMs = region.startMs,
 ): ZoomFocus {
 	// Project the original point before clamping, otherwise edge targets lose
 	// their source location before they can be mapped into the crop.
-	return clampFocusToScale(projectZoomFocusToViewport(region, sourceCrop), zoomScale);
+	const focus = sampleRecordedFocus(region, timeMs);
+	return clampFocusToScale(
+		projectZoomFocusToViewport({ ...region, focus }, sourceCrop),
+		zoomScale,
+	);
+}
+
+function sampleRecordedFocus(region: ZoomRegion, timeMs: number): ZoomFocus {
+	const samples = region.focusPath;
+	if (!samples?.length) return region.focus;
+
+	// Smooth the recorded moves and keep the same target throughout the release.
+	const easingMs = 90;
+	const offset = Math.max(0, Math.min(timeMs, region.endMs) - region.startMs - easingMs);
+	let low = 0;
+	let high = samples.length;
+	while (low < high) {
+		const middle = (low + high) >>> 1;
+		if (samples[middle].offsetMs <= offset) low = middle + 1;
+		else high = middle;
+	}
+	const previous = samples[low - 1];
+	const from = previous ?? region.focus;
+	const next = samples[low];
+	if (!next) return from;
+	const start = Math.max(previous?.offsetMs ?? 0, next.offsetMs - easingMs);
+	if (offset <= start) return from;
+	const blend = (offset - start) / (next.offsetMs - start);
+	return { cx: from.cx + (next.cx - from.cx) * blend, cy: from.cy + (next.cy - from.cy) * blend };
 }
 
 function getConnectedRegionPairs(regions: ZoomRegion[], options: DominantRegionOptions) {
@@ -164,6 +212,8 @@ function getConnectedRegionPairs(regions: ZoomRegion[], options: DominantRegionO
 			: DEFAULT_CONNECTED_ZOOM_GAP_MS;
 
 		if (
+			currentRegion.focusPath ||
+			nextRegion.focusPath ||
 			gapMs < 0 ||
 			gapMs > gapLimit ||
 			currentRegion.endMs <= currentRegion.startMs ||
@@ -220,11 +270,20 @@ function getActiveRegion(
 			const activeEnd =
 				incomingPair && !connectedPairs.some((pair) => pair.currentRegion.id === region.id)
 					? getConnectedZoomEndMs(region, options)
-					: region.endMs;
+					: region.endMs + (region.focusPath ? RECORDED_ZOOM_RELEASE_MS : 0);
+			const nextZoomStart =
+				region.focusPath && timeMs >= region.endMs && timeMs < activeEnd
+					? regions.reduce((end, next) => {
+							// Finish releasing before the next zoom starts, even after a quick re-press.
+							return next.startMs >= region.endMs && next.endMs > next.startMs
+								? Math.min(end, next.startMs)
+								: end;
+						}, activeEnd)
+					: undefined;
 			return {
 				region,
-				...(timeMs >= activeStart && timeMs < activeEnd
-					? sampleEnvelope(region, timeMs, connectedPairs, options)
+				...(timeMs >= activeStart && timeMs < (nextZoomStart ?? activeEnd)
+					? sampleEnvelope(region, timeMs, connectedPairs, options, nextZoomStart)
 					: { strength: 0, zoomingOut: false }),
 			};
 		})
@@ -248,7 +307,7 @@ function getActiveRegion(
 	return {
 		region: {
 			...activeRegion,
-			focus: getResolvedFocus(activeRegion, activeScale, options.sourceCrop),
+			focus: getResolvedFocus(activeRegion, activeScale, options.sourceCrop, timeMs),
 			focusSpace: "viewport" as const,
 		},
 		strength: activeRegions[0].strength,

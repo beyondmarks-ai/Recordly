@@ -1,4 +1,5 @@
 import type { CursorVisualType } from "@/shared/cursorVisualTypes";
+import type { ZoomFocusSample } from "@/shared/recordingZoom";
 
 export type ZoomDepth = 1 | 2 | 3 | 4 | 5 | 6;
 
@@ -15,6 +16,8 @@ export interface ZoomRegion {
 	endMs: number;
 	depth: ZoomDepth;
 	focus: ZoomFocus;
+	/** A recorded zoom hold, with pointer or caret positions timed from its start. */
+	focusPath?: ZoomFocusSample[];
 	/** Telemetry targets use source coordinates; editor-picked targets use the cropped viewport. */
 	focusSpace?: "source" | "viewport";
 	mode?: ZoomMode;

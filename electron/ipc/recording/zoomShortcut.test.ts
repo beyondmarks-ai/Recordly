@@ -1,19 +1,80 @@
-import { globalShortcut } from "electron";
+import { globalShortcut, screen } from "electron";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { captureRecordingZoomMarker } from "../cursor/telemetry";
+import {
+	captureHeldRecordingZoomFocus,
+	captureRecordingZoomMarker,
+	endHeldRecordingZoom,
+} from "../cursor/telemetry";
 import { captureLinuxPortalZoomMarker, isLinuxPortalCaptureActive } from "./linuxPortal";
+import { listenForWindowsRecordingZoom } from "./windowsZoomHotkeys";
 import { setRecordingZoomShortcutActive } from "./zoomShortcut";
 
-vi.mock("electron", () => ({ globalShortcut: { register: vi.fn(), unregister: vi.fn() } }));
-vi.mock("../cursor/telemetry", () => ({ captureRecordingZoomMarker: vi.fn() }));
+vi.mock("electron", () => ({
+	globalShortcut: { register: vi.fn(), unregister: vi.fn() },
+	screen: { screenToDipPoint: vi.fn() },
+}));
+vi.mock("../cursor/telemetry", () => ({
+	captureRecordingZoomMarker: vi.fn(),
+	captureHeldRecordingZoomFocus: vi.fn(),
+	endHeldRecordingZoom: vi.fn(),
+}));
 vi.mock("./linuxPortal", () => ({
 	captureLinuxPortalZoomMarker: vi.fn(),
 	isLinuxPortalCaptureActive: vi.fn(),
 }));
+vi.mock("./windowsZoomHotkeys", () => ({ listenForWindowsRecordingZoom: vi.fn() }));
 
 beforeEach(() => {
 	vi.mocked(globalShortcut.register).mockReturnValue(true);
+	vi.mocked(listenForWindowsRecordingZoom).mockReturnValue(vi.fn());
 });
+
+it.runIf(process.platform === "win32")(
+	"starts at the pointer, follows caret updates until release, and removes the listener on Stop",
+	() => {
+		const cleanup = vi.fn();
+		vi.mocked(listenForWindowsRecordingZoom).mockReturnValue(cleanup);
+		vi.mocked(screen.screenToDipPoint).mockReturnValue({ x: 400, y: 250 });
+		vi.mocked(captureRecordingZoomMarker).mockReturnValue(true);
+		setRecordingZoomShortcutActive(true);
+		setRecordingZoomShortcutActive(true);
+		expect(listenForWindowsRecordingZoom).toHaveBeenCalledOnce();
+		const onInput = vi.mocked(listenForWindowsRecordingZoom).mock.calls[0][0];
+		onInput({
+			kind: "start",
+			hold: 1000,
+			timeMs: 1000,
+			cursor: { x: 600, y: 375 },
+			follow: "caret",
+		});
+		expect(screen.screenToDipPoint).toHaveBeenCalledWith({ x: 600, y: 375 });
+		expect(captureRecordingZoomMarker).toHaveBeenCalledWith(1000, { x: 400, y: 250 }, "caret");
+		onInput({ kind: "focus", hold: 1000, timeMs: 1450, cursor: { x: 601, y: 376 } });
+		onInput({ kind: "end", hold: 1000, timeMs: 5500 });
+		onInput({ kind: "focus", hold: 1000, timeMs: 5550, cursor: { x: 610, y: 387 } });
+		expect(captureHeldRecordingZoomFocus).toHaveBeenCalledExactlyOnceWith(1450, {
+			x: 400,
+			y: 250,
+		});
+		expect(endHeldRecordingZoom).toHaveBeenCalledExactlyOnceWith(5500);
+		onInput({
+			kind: "start",
+			hold: 6000,
+			timeMs: 6000,
+			cursor: { x: 650, y: 460 },
+			follow: "pointer",
+		});
+		expect(captureRecordingZoomMarker).toHaveBeenLastCalledWith(
+			6000,
+			{ x: 400, y: 250 },
+			"pointer",
+		);
+		onInput({ kind: "end", hold: 6000, timeMs: 8100 });
+		expect(endHeldRecordingZoom).toHaveBeenLastCalledWith(8100);
+		setRecordingZoomShortcutActive(false);
+		expect(cleanup).toHaveBeenCalledOnce();
+	},
+);
 
 afterEach(() => {
 	setRecordingZoomShortcutActive(false);
