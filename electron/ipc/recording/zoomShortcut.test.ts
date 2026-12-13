@@ -2,7 +2,9 @@ import { globalShortcut, screen } from "electron";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
 	captureHeldRecordingZoomFocus,
+	captureRecordingHighlightMarker,
 	captureRecordingZoomMarker,
+	captureTypingCaret,
 	endHeldRecordingZoom,
 } from "../cursor/telemetry";
 import { captureLinuxPortalZoomMarker, isLinuxPortalCaptureActive } from "./linuxPortal";
@@ -15,7 +17,9 @@ vi.mock("electron", () => ({
 }));
 vi.mock("../cursor/telemetry", () => ({
 	captureRecordingZoomMarker: vi.fn(),
+	captureRecordingHighlightMarker: vi.fn(),
 	captureHeldRecordingZoomFocus: vi.fn(),
+	captureTypingCaret: vi.fn(),
 	endHeldRecordingZoom: vi.fn(),
 }));
 vi.mock("./linuxPortal", () => ({
@@ -40,6 +44,8 @@ it.runIf(process.platform === "win32")(
 		setRecordingZoomShortcutActive(true);
 		expect(listenForWindowsRecordingZoom).toHaveBeenCalledOnce();
 		const onInput = vi.mocked(listenForWindowsRecordingZoom).mock.calls[0][0];
+		onInput({ kind: "typing", timeMs: 900, cursor: { x: 595, y: 370 } });
+		expect(captureTypingCaret).toHaveBeenCalledExactlyOnceWith(900, { x: 400, y: 250 });
 		onInput({
 			kind: "start",
 			hold: 1000,
@@ -82,11 +88,15 @@ afterEach(() => {
 	vi.clearAllMocks();
 });
 
+function onShortcut(accelerator: string) {
+	return vi.mocked(globalShortcut.register).mock.calls.find(([key]) => key === accelerator)![1];
+}
+
 it("uses the Wayland helper to mark zooms during portal recording", () => {
 	vi.mocked(isLinuxPortalCaptureActive).mockReturnValue(true);
 	setRecordingZoomShortcutActive(true);
 
-	vi.mocked(globalShortcut.register).mock.calls[0][1]();
+	onShortcut("CommandOrControl+Alt+Z")();
 
 	expect(captureLinuxPortalZoomMarker).toHaveBeenCalledOnce();
 	expect(captureRecordingZoomMarker).not.toHaveBeenCalled();
@@ -97,7 +107,7 @@ it("keeps the existing telemetry and cooldown for other recorders", () => {
 	vi.mocked(captureRecordingZoomMarker).mockReturnValue(true);
 	const clock = vi.spyOn(Date, "now").mockReturnValue(1000);
 	setRecordingZoomShortcutActive(true);
-	const onPress = vi.mocked(globalShortcut.register).mock.calls[0][1];
+	const onPress = onShortcut("CommandOrControl+Alt+Z");
 
 	onPress();
 	clock.mockReturnValue(1250);
@@ -107,4 +117,17 @@ it("keeps the existing telemetry and cooldown for other recorders", () => {
 
 	expect(captureLinuxPortalZoomMarker).not.toHaveBeenCalled();
 	expect(vi.mocked(captureRecordingZoomMarker).mock.calls).toEqual([[1000], [1500]]);
+});
+
+it("captures a highlight mark independently of zoom and ignores key repeat", () => {
+	vi.mocked(isLinuxPortalCaptureActive).mockReturnValue(false);
+	vi.mocked(captureRecordingHighlightMarker).mockReturnValue(true);
+	const clock = vi.spyOn(Date, "now").mockReturnValue(1000);
+	setRecordingZoomShortcutActive(true);
+	const onPress = onShortcut("CommandOrControl+Alt+Shift+H");
+	onPress();
+	clock.mockReturnValue(1150);
+	onPress();
+	expect(captureRecordingHighlightMarker).toHaveBeenCalledExactlyOnceWith(1000);
+	expect(captureRecordingZoomMarker).not.toHaveBeenCalled();
 });

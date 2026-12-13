@@ -98,11 +98,17 @@ export interface AutoCaptionGenerationOptions {
 	language?: string;
 }
 
-async function executeWhisper(whisperExecutablePath: string, args: string[], timeout: number) {
+async function executeWhisper(
+	whisperExecutablePath: string,
+	args: string[],
+	timeout: number,
+	signal?: AbortSignal,
+) {
 	try {
 		await execFileAsync(whisperExecutablePath, args, {
 			timeout,
 			maxBuffer: 20 * 1024 * 1024,
+			...(signal ? { signal } : {}),
 		});
 	} catch (error) {
 		if (isMissingWindowsWhisperRuntimeDependency(error)) {
@@ -215,6 +221,7 @@ export async function extractCaptionAudioSource(options: {
 	ffmpegPath: string;
 	wavPath: string;
 	candidates?: CaptionAudioCandidate[];
+	signal?: AbortSignal;
 }) {
 	const candidates =
 		options.candidates ?? (await resolveCaptionAudioCandidates(options.videoPath));
@@ -228,6 +235,7 @@ export async function extractCaptionAudioSource(options: {
 	};
 
 	for (const candidate of candidates) {
+		options.signal?.throwIfAborted();
 		let readingSource = true;
 		try {
 			await ensureReadableFile(candidate.path);
@@ -253,11 +261,16 @@ export async function extractCaptionAudioSource(options: {
 					"pcm_s16le",
 					options.wavPath,
 				],
-				{ timeout: 5 * 60 * 1000, maxBuffer: 20 * 1024 * 1024 },
+				{
+					timeout: 5 * 60 * 1000,
+					maxBuffer: 20 * 1024 * 1024,
+					...(options.signal ? { signal: options.signal } : {}),
+				},
 			);
 			logFailedCandidates("recovered");
 			return candidate;
 		} catch (error) {
+			options.signal?.throwIfAborted();
 			failures.push(captionAudioFailure(candidate.label, readingSource, error));
 		}
 	}
@@ -297,9 +310,10 @@ export async function detectSilenceIntervals(options: {
 	return parseSilenceIntervals(stderr ?? "");
 }
 
-async function generateCaptionsForSource(
+export async function generateCaptionsForSource(
 	options: AutoCaptionGenerationOptions & {
 		candidates: CaptionAudioCandidate[];
+		signal?: AbortSignal;
 	},
 ) {
 	const ffmpegPath = await getFfmpegBinaryPath();
@@ -349,6 +363,7 @@ async function generateCaptionsForSource(
 			ffmpegPath,
 			wavPath,
 			candidates: options.candidates,
+			...(options.signal ? { signal: options.signal } : {}),
 		});
 
 		let cues;
@@ -387,8 +402,10 @@ async function generateCaptionsForSource(
 					whisperExecutablePath!,
 					[...whisperBaseArgs, "-ojf"],
 					whisperTimeout,
+					options.signal,
 				);
 			} catch (error) {
+				options.signal?.throwIfAborted();
 				if (!shouldRetryWhisperWithoutJson(error)) {
 					throw error;
 				}
@@ -398,7 +415,12 @@ async function generateCaptionsForSource(
 					"[auto-captions] Whisper runtime does not support JSON full output, retrying with SRT only:",
 					error,
 				);
-				await executeWhisper(whisperExecutablePath!, whisperBaseArgs, whisperTimeout);
+				await executeWhisper(
+					whisperExecutablePath!,
+					whisperBaseArgs,
+					whisperTimeout,
+					options.signal,
+				);
 			}
 
 			cues = await readWhisperCaptionOutput(outputBase, jsonEnabled);
@@ -408,6 +430,7 @@ async function generateCaptionsForSource(
 		// into one caption per sentence/phrase using Whisper's own word stream (punctuation
 		// + pauses), backed by ground-truth acoustic silence (ffmpeg `silencedetect`).
 		// Optional acoustic detection must not erase timing-based phrase boundaries.
+		options.signal?.throwIfAborted();
 		let cuesToReturn = cues;
 		try {
 			const silences = await detectSilenceIntervals({ ffmpegPath, wavPath });

@@ -79,6 +79,7 @@ export function normalizeCursorTelemetrySamples(rawSamples: unknown): CursorTele
 					point.interactionType === "middle-click" ||
 					point.interactionType === "move" ||
 					point.interactionType === "mouseup" ||
+					point.interactionType === "highlight-mark" ||
 					point.interactionType === "manual-zoom"
 						? point.interactionType
 						: undefined,
@@ -86,6 +87,9 @@ export function normalizeCursorTelemetrySamples(rawSamples: unknown): CursorTele
 					? { mouseButton: point.mouseButton }
 					: {}),
 				cursorType: isCursorVisualType(point.cursorType) ? point.cursorType : undefined,
+				...(point.interactionType === "manual-zoom" && point.typingCaret === true
+					? { typingCaret: true as const }
+					: {}),
 				...(focusPath
 					? {
 							zoomHold: {
@@ -219,9 +223,13 @@ export function getCursorCaptureElapsedMs(nowMs = Date.now()) {
 	);
 }
 
-export function getNormalizedCursorPoint(cursorPoint?: Electron.Point) {
+export function getNormalizedCursorPoint(cursorPoint?: Electron.Point, requireInside = false) {
 	const screen = getScreen();
 	const screenCursor = cursorPoint ?? screen.getCursorScreenPoint();
+	const normalize = (x: number, y: number) =>
+		requireInside && (x < 0 || x > 1 || y < 0 || y > 1)
+			? null
+			: { cx: clamp(x, 0, 1), cy: clamp(y, 0, 1) };
 	const isWindowSource = selectedSource?.id?.startsWith("window:") === true;
 	if (isWindowSource && process.platform === "win32" && windowsNativeCaptureActive) {
 		const captureSize = windowsWindowCaptureSize;
@@ -231,10 +239,10 @@ export function getNormalizedCursorPoint(cursorPoint?: Electron.Point) {
 			selectedWindowBounds?.physicalOrigin;
 		if (physicalOrigin && hasCaptureSize) {
 			const pixel = screen.dipToScreenPoint(screenCursor);
-			return {
-				cx: clamp((pixel.x - physicalOrigin.x) / captureSize.width, 0, 1),
-				cy: clamp((pixel.y - physicalOrigin.y) / captureSize.height, 0, 1),
-			};
+			return normalize(
+				(pixel.x - physicalOrigin.x) / captureSize.width,
+				(pixel.y - physicalOrigin.y) / captureSize.height,
+			);
 		}
 		if (!selectedWindowBounds) return null;
 	}
@@ -259,10 +267,10 @@ export function getNormalizedCursorPoint(cursorPoint?: Electron.Point) {
 		const width = Math.max(1, windowBounds.width / sf);
 		const height = Math.max(1, windowBounds.height / sf);
 
-		return {
-			cx: clamp((cursor.x - windowBounds.x / sf) / width, 0, 1),
-			cy: clamp((cursor.y - windowBounds.y / sf) / height, 0, 1),
-		};
+		return normalize(
+			(cursor.x - windowBounds.x / sf) / width,
+			(cursor.y - windowBounds.y / sf) / height,
+		);
 	}
 
 	const sourceDisplayId = Number(selectedSource?.display_id);
@@ -276,9 +284,7 @@ export function getNormalizedCursorPoint(cursorPoint?: Electron.Point) {
 	const width = Math.max(1, bounds.width);
 	const height = Math.max(1, bounds.height);
 
-	const cx = clamp((screenCursor.x - bounds.x) / width, 0, 1);
-	const cy = clamp((screenCursor.y - bounds.y) / height, 0, 1);
-	return { cx, cy };
+	return normalize((screenCursor.x - bounds.x) / width, (screenCursor.y - bounds.y) / height);
 }
 
 export function getHookCursorScreenPoint(
@@ -369,6 +375,32 @@ export function captureHeldRecordingZoomFocus(nowMs: number, cursorPoint: Electr
 	if (hold?.follow !== "caret" || !isCursorCaptureActive || isCursorCapturePaused()) return;
 	const point = getNormalizedCursorPoint(cursorPoint);
 	if (point) appendHeldZoomFocus(hold, getCursorCaptureElapsedMs(nowMs), point);
+}
+
+export function captureRecordingHighlightMarker(nowMs = Date.now()) {
+	if (!isCursorCaptureActive || isCursorCapturePaused() || nowMs < cursorCaptureStartTimeMs)
+		return false;
+	const point = getNormalizedCursorPoint(undefined, true);
+	if (!point) return false;
+	activeRecordingZoomMarkers.push({
+		...point,
+		timeMs: getCursorCaptureElapsedMs(nowMs),
+		interactionType: "highlight-mark",
+	});
+	return true;
+}
+
+export function captureTypingCaret(nowMs: number, cursorPoint: Electron.Point) {
+	if (!isCursorCaptureActive || isCursorCapturePaused() || nowMs < cursorCaptureStartTimeMs)
+		return;
+	const point = getNormalizedCursorPoint(cursorPoint, true);
+	if (point)
+		activeRecordingZoomMarkers.push({
+			...point,
+			timeMs: getCursorCaptureElapsedMs(nowMs),
+			interactionType: "manual-zoom",
+			typingCaret: true,
+		});
 }
 
 function appendHeldZoomFocus(

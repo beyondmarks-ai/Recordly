@@ -2,6 +2,7 @@ import { Application, Container, Sprite } from "pixi.js";
 import type React from "react";
 import type { CursorIdleHideSettings } from "@/components/video-editor/videoPlayback/cursorIdleVisibility";
 import { type AspectRatio } from "@/utils/aspectRatioUtils";
+import type { AnnotationSelection } from "../annotationPlacement";
 import { type CaptionEditTarget } from "../captionEditing";
 import {
 	type AnnotationRegion,
@@ -145,7 +146,9 @@ export interface VideoPlaybackRef {
 	containerRef: React.RefObject<HTMLDivElement | null>;
 	play: () => Promise<void>;
 	pause: () => void;
-	getAnnotationPlacement?: () => Pick<AnnotationRegion, "position" | "size"> | null;
+	getAnnotationPlacement?: (
+		selection?: AnnotationSelection,
+	) => Pick<AnnotationRegion, "position" | "size"> | null;
 	refreshFrame: () => Promise<void>;
 	regenerateFrame: () => void;
 	cancelCaptionEdit: () => void;

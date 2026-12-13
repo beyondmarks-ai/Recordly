@@ -138,7 +138,8 @@ export type CursorInteractionType =
 	| "right-click"
 	| "middle-click"
 	| "mouseup"
-	| "manual-zoom";
+	| "manual-zoom"
+	| "highlight-mark";
 
 export interface CursorTelemetryPoint {
 	timeMs: number;
@@ -148,6 +149,7 @@ export interface CursorTelemetryPoint {
 	cursorVisible?: boolean;
 	interactionType?: CursorInteractionType;
 	zoomHold?: import("../../src/shared/recordingZoom").ZoomHold;
+	typingCaret?: true;
 	/** Button whose down/up transition this sample records. */
 	mouseButton?: 1 | 2 | 3;
 	cursorType?: CursorVisualType;

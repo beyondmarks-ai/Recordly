@@ -31,6 +31,28 @@ describe("caption timeline projection", () => {
 		]);
 		expect(projectCaptionCues([cue], [])).toEqual([]);
 	});
+	it("maps each kept caption word through the clip's trim and speed", () => {
+		const [fragment] = projectCaptionCues(
+			[
+				{
+					id: "phrase",
+					startMs: 5500,
+					endMs: 7500,
+					text: "old Sol $2",
+					words: [
+						{ text: "old", startMs: 5500, endMs: 5900 },
+						{ text: "Sol", startMs: 5950, endMs: 6300 },
+						{ text: "$2", startMs: 6900, endMs: 7500 },
+					],
+				},
+			],
+			[clips[1]],
+		);
+		expect(fragment.words).toEqual([
+			{ text: "Sol", startMs: 2000, endMs: 2100 },
+			{ text: "$2", startMs: 2300, endMs: 2500 },
+		]);
+	});
 	it("retimes within the selected clip even at its cut boundary", () => {
 		expect(captionSpanToSource(clips[0], { start: 500, end: 1000 })).toEqual({
 			startMs: 1500,

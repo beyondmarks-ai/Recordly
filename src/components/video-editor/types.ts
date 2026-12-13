@@ -1,3 +1,4 @@
+import type { HighlightPalette } from "@/shared/autoHighlights";
 import type { CursorVisualType } from "@/shared/cursorVisualTypes";
 import type { ZoomFocusSample } from "@/shared/recordingZoom";
 
@@ -18,6 +19,7 @@ export interface ZoomRegion {
 	focus: ZoomFocus;
 	/** A recorded zoom hold, with pointer or caret positions timed from its start. */
 	focusPath?: ZoomFocusSample[];
+	autoZoom?: "typing" | "click" | "subject";
 	/** Telemetry targets use source coordinates; editor-picked targets use the cropped viewport. */
 	focusSpace?: "source" | "viewport";
 	mode?: ZoomMode;
@@ -294,7 +296,7 @@ export function sortClipRegions(clips: ClipRegion[]): ClipRegion[] {
 	return [...clips].sort((left, right) => left.startMs - right.startMs);
 }
 
-function getSafeClipSpeed(clip: ClipRegion) {
+export function getSafeClipSpeed(clip: ClipRegion) {
 	return Number.isFinite(clip.speed) && clip.speed > 0 ? clip.speed : 1;
 }
 
@@ -445,7 +447,8 @@ export function trimsToClips(trims: TrimRegion[], totalDurationMs: number): Clip
 	return clips;
 }
 
-export type AnnotationType = "text" | "image" | "figure" | "blur";
+export type HighlightAnnotationType = "spotlight" | "text-highlight";
+export type AnnotationType = "text" | "image" | "figure" | "blur" | HighlightAnnotationType;
 export const BLUR_ANNOTATION_STRENGTH = 20;
 export const BASE_PREVIEW_WIDTH = 1920;
 export const BASE_PREVIEW_HEIGHT = 1080;
@@ -512,6 +515,9 @@ export interface AnnotationRegion {
 	figureData?: FigureData;
 	blurIntensity?: number;
 	blurColor?: string;
+	highlightPalette?: HighlightPalette;
+	highlightPath?: import("@/shared/autoHighlights").HighlightKeyframe[];
+	autoHighlight?: boolean;
 }
 
 export const DEFAULT_ANNOTATION_POSITION: AnnotationPosition = {

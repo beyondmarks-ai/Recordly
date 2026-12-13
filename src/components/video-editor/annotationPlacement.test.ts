@@ -33,3 +33,25 @@ it("defers placement when the scene is not ready", () => {
 		),
 	).toBeNull();
 });
+
+it("maps a drawn highlight through zoom and clips it to the visible recording", () => {
+	const viewport = { width: 1000, height: 600 };
+	const recording = { x: 100, y: 100, width: 800, height: 400 };
+	const transform = { scale: 2, x: -300, y: -100 };
+	expect(
+		annotationPlacement(viewport, recording, transform, {
+			x: -20,
+			y: 90,
+			width: 340,
+			height: 90,
+		}),
+	).toEqual({ position: { x: 6.25, y: 0 }, size: { width: 20, height: 10 } });
+	expect(
+		annotationPlacement(viewport, recording, transform, {
+			x: 10,
+			y: 10,
+			width: 20,
+			height: 50,
+		}),
+	).toBeNull();
+});

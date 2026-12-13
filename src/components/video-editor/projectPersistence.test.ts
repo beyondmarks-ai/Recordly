@@ -285,6 +285,30 @@ it("reopens persisted local media URLs using the current server port", async () 
 });
 
 describe("annotations across the canvas and imported webcam ranges", () => {
+	it("reopens both highlight types and retains thin marker geometry", () => {
+		const editor = normalizeProjectEditor({
+			annotationRegions: ["spotlight", "text-highlight"].map((type) => ({
+				id: type,
+				type,
+				startMs: 500,
+				endMs: 1800,
+				position: { x: 20, y: 25 },
+				size: { width: 38, height: 0.6 },
+			})) as never,
+		});
+		const reopened = normalizeProjectEditor(JSON.parse(JSON.stringify(editor)));
+		expect(reopened.annotationRegions.map(({ type }) => type)).toEqual([
+			"spotlight",
+			"text-highlight",
+		]);
+		expect(reopened.annotationRegions[1]).toMatchObject({
+			startMs: 500,
+			endMs: 1800,
+			position: { x: 20, y: 25 },
+			size: { width: 38, height: 0.6 },
+		});
+	});
+
 	it("reopens previously frosted masks as the original blur without changing geometry or strength", () => {
 		const editor = normalizeProjectEditor({
 			annotationRegions: [

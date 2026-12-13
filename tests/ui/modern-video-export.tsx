@@ -137,6 +137,7 @@ type ExportScenario =
 	| "clean"
 	| "noncontiguous-clips"
 	| "solid-mask"
+	| "highlights"
 	| "zoomed-edge-blur"
 	| "renderer-recovery"
 	| "renderer-recovery-clean"
@@ -318,9 +319,34 @@ async function exportVideo(scenario: ExportScenario) {
 					{ id: "earlier", startMs: 1000, endMs: 2000, sourceStartMs: 1000, speed: 1 },
 				]
 			: undefined;
+	const highlights: AnnotationRegion[] = [
+		{
+			id: "spotlight",
+			type: "spotlight",
+			startMs: 0,
+			endMs: 1000,
+			content: "",
+			position: { x: 50, y: 25 },
+			size: { width: 30, height: 50 },
+			style: DEFAULT_ANNOTATION_STYLE,
+			zIndex: 1,
+		},
+		{
+			id: "marker",
+			type: "text-highlight",
+			startMs: 5000,
+			endMs: 6000,
+			content: "",
+			position: { x: 30, y: 30 },
+			size: { width: 15, height: 10 },
+			style: DEFAULT_ANNOTATION_STYLE,
+			zIndex: 2,
+		},
+	];
 	const hasBlur =
 		!clipRegions &&
 		scenario !== "solid-mask" &&
+		scenario !== "highlights" &&
 		scenario !== "clean" &&
 		scenario !== "renderer-recovery-clean" &&
 		scenario !== "encoder-recovery";
@@ -344,9 +370,11 @@ async function exportVideo(scenario: ExportScenario) {
 						},
 					],
 				}
-			: hasBlur
-				? edgeBlurSettings()
-				: { zoomRegions: [] };
+			: scenario === "highlights"
+				? { zoomRegions: [], annotationRegions: highlights }
+				: hasBlur
+					? edgeBlurSettings()
+					: { zoomRegions: [] };
 	const diagnostics =
 		localMedia || stallWallpaper
 			? createExportDiagnostics({ format: "mp4" }, "download")
@@ -511,6 +539,9 @@ function Fixture() {
 	};
 	return (
 		<main>
+			<button type="button" disabled={working} onClick={() => void runExport("highlights")}>
+				Export highlights MP4
+			</button>
 			<button type="button" disabled={working} onClick={() => void runExport("solid-mask")}>
 				Export solid mask MP4
 			</button>

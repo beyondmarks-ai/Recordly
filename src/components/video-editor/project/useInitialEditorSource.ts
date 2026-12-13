@@ -90,40 +90,6 @@ export function useInitialEditorSource({
 					return;
 				}
 
-				if (!smokeConfig.enabled && devConfig.inputPath) {
-					operation.step("development-media");
-					const sourcePath = fromFileUrl(devConfig.inputPath);
-					const webcamPath = devConfig.webcamInputPath
-						? fromFileUrl(devConfig.webcamInputPath)
-						: null;
-					if (webcamPath) {
-						await window.electronAPI.setCurrentRecordingSession?.({
-							videoPath: sourcePath,
-							webcamPath,
-							timeOffsetMs: DEFAULT_WEBCAM_TIME_OFFSET_MS,
-						});
-					} else {
-						await window.electronAPI.setCurrentVideoPath(sourcePath);
-					}
-					const sourceUrl = await resolveVideoUrl(sourcePath);
-					project.setVideoSourcePath(sourcePath);
-					project.setVideoPath(sourceUrl);
-					project.setCurrentProjectPath(null);
-					project.setLastSavedSnapshot(null);
-					resetSourceScopedEditorState();
-					appearance.setWebcam((previous) => ({
-						...previous,
-						visibleRanges: undefined,
-						enabled: Boolean(webcamPath),
-						sourcePath: webcamPath,
-						loop: Boolean(webcamPath),
-						timeOffsetMs: DEFAULT_WEBCAM_TIME_OFFSET_MS,
-					}));
-					project.setError(null);
-					operation.finish("succeeded");
-					return;
-				}
-
 				if (smokeConfig.enabled) {
 					operation.step("smoke-media");
 					if (!smokeConfig.inputPath) {
@@ -233,6 +199,40 @@ export function useInitialEditorSource({
 
 				operation.step("restore-media");
 				const currentVideo = await window.electronAPI.getCurrentVideoPath();
+				if ((!currentVideo.success || !currentVideo.path) && devConfig.inputPath) {
+					operation.step("development-media");
+					const sourcePath = fromFileUrl(devConfig.inputPath);
+					const webcamPath = devConfig.webcamInputPath
+						? fromFileUrl(devConfig.webcamInputPath)
+						: null;
+					if (webcamPath) {
+						await window.electronAPI.setCurrentRecordingSession?.({
+							videoPath: sourcePath,
+							webcamPath,
+							timeOffsetMs: DEFAULT_WEBCAM_TIME_OFFSET_MS,
+						});
+					} else {
+						await window.electronAPI.setCurrentVideoPath(sourcePath);
+					}
+					const sourceUrl = await resolveVideoUrl(sourcePath);
+					project.setVideoSourcePath(sourcePath);
+					project.setVideoPath(sourceUrl);
+					project.setCurrentProjectPath(null);
+					project.setLastSavedSnapshot(null);
+					resetSourceScopedEditorState();
+					appearance.setWebcam((previous) => ({
+						...previous,
+						visibleRanges: undefined,
+						enabled: Boolean(webcamPath),
+						sourcePath: webcamPath,
+						loop: Boolean(webcamPath),
+						timeOffsetMs: DEFAULT_WEBCAM_TIME_OFFSET_MS,
+					}));
+					project.setError(null);
+					operation.finish("succeeded");
+					return;
+				}
+
 				if (!currentVideo.success || !currentVideo.path) {
 					// An empty session is the normal dashboard launch, not a load failure.
 					operation.step("open-home");

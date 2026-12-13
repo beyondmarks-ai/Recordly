@@ -1,4 +1,5 @@
 import { Card, ToggleButton } from "@heroui/react";
+import { HighlighterCircle, Selection } from "@phosphor-icons/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { ChoiceGroup, ChoiceItem } from "@/components/ui/choice-group";
@@ -187,7 +188,33 @@ export function AnnotationSettingsPanel({
 								<SquareDashed className="w-4 h-4" />
 								{t("annotations.blur")}
 							</ChoiceItem>
+							<ChoiceItem
+								value="spotlight"
+								aria-label={te("spotlightHighlight", "Spotlight Highlight")}
+								className="col-span-2 min-w-0 gap-1 px-1 text-xs"
+							>
+								<Selection className="size-4 shrink-0" />
+								{te("spotlightHighlight", "Spotlight Highlight")}
+							</ChoiceItem>
+							<ChoiceItem
+								value="text-highlight"
+								aria-label={te("inlineTextHighlight", "Inline Text Highlight")}
+								className="col-span-2 min-w-0 gap-1 px-1 text-xs"
+							>
+								<HighlighterCircle className="size-4 shrink-0" />
+								{te("inlineTextHighlight", "Inline Text Highlight")}
+							</ChoiceItem>
 						</ChoiceGroup>
+
+						{(annotation.type === "spotlight" ||
+							annotation.type === "text-highlight") && (
+							<p className="text-xs text-muted-foreground">
+								{te(
+									"highlightEditHint",
+									"Drag to move, or drag a corner to resize. Use arrow keys to move and Shift + arrow keys to resize.",
+								)}
+							</p>
+						)}
 
 						{/* Text Content */}
 						{annotation.type === "text" && (

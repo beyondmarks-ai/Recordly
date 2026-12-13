@@ -1,5 +1,45 @@
 import { expect, test } from "@playwright/test";
-import { installDesktopBridge } from "./bridge";
+import { installDesktopBridge, installDesktopBridgeOverrides } from "./bridge";
+
+for (const savedProject of [true, false]) {
+	test(`development input is only used when the editor has no active source (${savedProject ? "saved project" : "empty session"})`, async ({
+		page,
+	}) => {
+		await installDesktopBridge(page);
+		await installDesktopBridgeOverrides(
+			page,
+			(saved) => {
+				window.electronAPI.getCurrentVideoPath = async () => ({ success: false });
+				window.electronAPI.loadCurrentProjectFile = async () =>
+					saved
+						? {
+								success: true,
+								path: "/projects/Active project.recordly",
+								project: {
+									version: 2,
+									videoPath: `${location.origin}/tests/ui/fixtures/filmstrip.mp4`,
+									editor: {},
+								},
+							}
+						: { success: false };
+			},
+			savedProject,
+		);
+		await page.goto(
+			"/?windowType=editor&devOpenInput=" +
+				encodeURIComponent("/tests/ui/fixtures/preview.mp4"),
+		);
+		const clip = savedProject ? "filmstrip.mp4" : "preview.mp4";
+		await expect(page.locator(`video[src*="/tests/ui/fixtures/${clip}"]`).first()).toBeAttached(
+			{ timeout: 30_000 },
+		);
+		if (savedProject) {
+			await expect(page.getByRole("button", { name: "Rename project" })).toContainText(
+				"Active project",
+			);
+		}
+	});
+}
 
 for (const reducedMotion of ["no-preference", "reduce"] as const) {
 	for (const failure of [false, true]) {

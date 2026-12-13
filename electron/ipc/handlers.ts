@@ -3,6 +3,7 @@ import { usesPrimaryInstanceSession } from "../appPaths";
 import { type AuthFlowStorageHooks, registerAuthStorageHandlers } from "../authStorage";
 import { registerAnnouncementHandlers } from "./register/announcements";
 import { registerAssetHandlers } from "./register/assets";
+import { registerAutoHighlightHandlers } from "./register/autoHighlights";
 import { registerCaptionHandlers } from "./register/captions";
 import { registerCapturePickerHandlers } from "./register/capturePicker";
 import { registerClipboardHandlers } from "./register/clipboard";
@@ -86,6 +87,7 @@ export function registerIpcHandlers(
 	registerGifOptimizationHandlers();
 	registerExportDiagnosticHandlers();
 	registerCaptionHandlers();
+	registerAutoHighlightHandlers();
 	registerCloudShareHandlers();
 	registerCloudBillingHandlers();
 	registerProjectHandlers();

@@ -17,13 +17,43 @@ export function normalizeProjectOverlayRegions(editor: Partial<ProjectEditorStat
 				)
 				.map((region, index) => {
 					const rawStart = isFiniteNumber(region.startMs)
-						? Math.round(region.startMs)
+						? region.autoHighlight === true
+							? region.startMs
+							: Math.round(region.startMs)
 						: 0;
 					const rawEnd = isFiniteNumber(region.endMs)
-						? Math.round(region.endMs)
+						? region.autoHighlight === true
+							? region.endMs
+							: Math.round(region.endMs)
 						: rawStart + 1000;
 					const startMs = Math.max(0, Math.min(rawStart, rawEnd));
 					const endMs = Math.max(startMs + 1, rawEnd);
+					const minSize =
+						region.type === "spotlight" || region.type === "text-highlight" ? 0.01 : 1;
+					const highlightPath =
+						minSize === 0.01 && Array.isArray(region.highlightPath)
+							? region.highlightPath
+									.filter(
+										(point) =>
+											point &&
+											[
+												point.offsetMs,
+												point.x,
+												point.y,
+												point.width,
+												point.height,
+											].every(isFiniteNumber) &&
+											point.offsetMs >= 0 &&
+											point.offsetMs < endMs - startMs &&
+											point.x >= 0 &&
+											point.y >= 0 &&
+											point.width >= minSize &&
+											point.height >= minSize &&
+											point.x + point.width <= 100.001 &&
+											point.y + point.height <= 100.001,
+									)
+									.sort((a, b) => a.offsetMs - b.offsetMs)
+							: undefined;
 
 					return {
 						id: region.id,
@@ -32,7 +62,9 @@ export function normalizeProjectOverlayRegions(editor: Partial<ProjectEditorStat
 						type:
 							region.type === "image" ||
 							region.type === "figure" ||
-							region.type === "blur"
+							region.type === "blur" ||
+							region.type === "spotlight" ||
+							region.type === "text-highlight"
 								? region.type
 								: "text",
 						content: typeof region.content === "string" ? region.content : "",
@@ -55,14 +87,14 @@ export function normalizeProjectOverlayRegions(editor: Partial<ProjectEditorStat
 								isFiniteNumber(region.size?.width)
 									? region.size.width
 									: DEFAULT_ANNOTATION_SIZE.width,
-								1,
+								minSize,
 								10000,
 							),
 							height: clamp(
 								isFiniteNumber(region.size?.height)
 									? region.size.height
 									: DEFAULT_ANNOTATION_SIZE.height,
-								1,
+								minSize,
 								10000,
 							),
 						},
@@ -84,6 +116,12 @@ export function normalizeProjectOverlayRegions(editor: Partial<ProjectEditorStat
 							: 20,
 						blurColor:
 							typeof region.blurColor === "string" ? region.blurColor : undefined,
+						...(region.highlightPalette === "light" ||
+						region.highlightPalette === "dark"
+							? { highlightPalette: region.highlightPalette }
+							: {}),
+						...(region.autoHighlight === true ? { autoHighlight: true } : {}),
+						...(highlightPath?.length ? { highlightPath } : {}),
 						trackIndex: isFiniteNumber(region.trackIndex)
 							? Math.max(0, Math.floor(region.trackIndex))
 							: 0,

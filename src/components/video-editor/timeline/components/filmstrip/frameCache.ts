@@ -1,33 +1,10 @@
 import { getRenderableVideoUrl } from "@/lib/assetPath";
+import { waitForVideo } from "@/lib/waitForVideo";
 
 // One background decoder at a time; never seek the editor's playback element.
 let queue: Promise<unknown> = Promise.resolve();
 const frames = new Map<string, string>();
 const MAX_CACHED_FRAMES = 256;
-
-function waitForVideo(video: HTMLVideoElement, event: string, signal: AbortSignal) {
-	return new Promise<void>((resolve, reject) => {
-		const cleanup = () => {
-			clearTimeout(timeout);
-			video.removeEventListener(event, ready);
-			video.removeEventListener("error", failed);
-			signal.removeEventListener("abort", failed);
-		};
-		const ready = () => {
-			cleanup();
-			resolve();
-		};
-		const failed = () => {
-			cleanup();
-			reject(new Error("Frame extraction cancelled or unavailable"));
-		};
-		const timeout = setTimeout(failed, 8000);
-		video.addEventListener(event, ready, { once: true });
-		video.addEventListener("error", failed, { once: true });
-		signal.addEventListener("abort", failed, { once: true });
-		if (signal.aborted) failed();
-	});
-}
 
 export function extractFilmstrip(
 	path: string,

@@ -19,6 +19,7 @@ import {
 import type { TimelineRegionSpan, TimelineRenderItem } from "../core/timelineTypes";
 
 export function getAnnotationLabel(region: AnnotationRegion): string {
+	if (region.autoHighlight && region.content) return region.content;
 	if (region.type === "text") {
 		const preview = region.content.trim() || "Empty text";
 		return preview.length > 20 ? `${preview.substring(0, 20)}...` : preview;
@@ -27,6 +28,8 @@ export function getAnnotationLabel(region: AnnotationRegion): string {
 		return "Image";
 	}
 	if (region.type === "blur") return "Mask";
+	if (region.type === "spotlight") return "Spotlight Highlight";
+	if (region.type === "text-highlight") return "Inline Text Highlight";
 	return "Annotation";
 }
 

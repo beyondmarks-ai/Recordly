@@ -2,7 +2,14 @@ export type ZoomFocusSample = { offsetMs: number; cx: number; cy: number };
 
 export type ZoomHold = { endMs?: number; focusPath: ZoomFocusSample[] };
 
-export type RecordingZoomMarker = { timeMs: number; cx: number; cy: number; zoomHold?: ZoomHold };
+export type RecordingZoomMarker = {
+	timeMs: number;
+	cx: number;
+	cy: number;
+	zoomHold?: ZoomHold;
+	typingCaret?: true;
+	highlightMark?: true;
+};
 
 function finite(value: unknown): value is number {
 	return typeof value === "number" && Number.isFinite(value);

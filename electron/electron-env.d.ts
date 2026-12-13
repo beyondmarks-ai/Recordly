@@ -233,6 +233,21 @@ interface RendererExportHardwareInfo {
 
 interface Window {
 	electronAPI: {
+		analyzeAutoHighlights: (
+			frames: import("../src/shared/autoHighlights").AutoHighlightFrame[],
+		) => Promise<import("../src/shared/autoHighlights").AutoHighlightResponse>;
+		cancelAutoHighlightAnalysis: () => void;
+		prepareAutoNarration: (
+			path: string,
+			options?: import("../src/shared/autoHighlights").AutoNarrationOptions,
+		) => Promise<
+			| { success: true; cues: import("../src/components/video-editor/types").CaptionCue[] }
+			| { success: false; error: string }
+		>;
+		onAutoNarrationProgress: (
+			callback: (progress: import("../src/shared/autoHighlights").AutoNarrationProgress) => void,
+		) => () => void;
+		getHighlightOcrModels: () => Promise<ArrayBuffer[] | null>;
 		setAppLocale: (locale: string) => Promise<boolean>;
 		optimizeGif: (
 			requestId: string,

@@ -1,3 +1,4 @@
+import { HighlighterCircle, Selection } from "@phosphor-icons/react";
 import {
 	type Dispatch,
 	type RefObject,
@@ -43,7 +44,9 @@ import type { useI18n } from "@/contexts/I18nContext";
 import { useI18n as useUiLocale } from "@/contexts/I18nContext";
 import { useShortcuts } from "@/contexts/ShortcutsContext";
 import { bindingsEqual, CLEAR_ALL_ZOOMS_SHORTCUT, formatBinding } from "@/lib/shortcuts";
+import type { RecordingZoomMarker } from "@/shared/recordingZoom";
 import type { AspectRatio } from "@/utils/aspectRatioUtils";
+import type { AnnotationSelection } from "../annotationPlacement";
 import type { useVideoEditorAudio } from "../audio/useVideoEditorAudio";
 import type { CaptionEditTarget } from "../captionEditing";
 import type { useAnnotationRegionCommands } from "../hooks/useAnnotationRegionCommands";
@@ -54,11 +57,14 @@ import { formatPlaybackTime } from "../playbackTime";
 import type { useAppearanceState } from "../state/useAppearanceState";
 import type { useTimelineState } from "../state/useTimelineState";
 import type { TimelineEditorHandle } from "../timeline/TimelineEditor";
+import type { HighlightAnnotationType } from "../types";
 import type { VideoPlaybackRef } from "../VideoPlayback";
 import type { VideoPlaybackProps } from "../videoPlayback/playbackTypes";
 import { AnnotationToolbar } from "./AnnotationToolbar";
 import { AspectRatioPicker } from "./AspectRatioPicker";
+import { AutoHighlightButton } from "./AutoHighlightButton";
 import { EditorVideoPreview } from "./EditorVideoPreview";
+import { HighlightSelection } from "./HighlightSelection";
 import { InlineCropEditor } from "./InlineCropEditor";
 import { TimelineZoomSlider } from "./TimelineZoomSlider";
 
@@ -83,6 +89,7 @@ function TimestampDigits({ value }: { value: string }) {
 type Props = {
 	t: ReturnType<typeof useI18n>["t"];
 	videoPath: string | null;
+	videoSourcePath: string | null;
 	previewVersion: number;
 	aspectRatio: AspectRatio;
 	setAspectRatio: Dispatch<SetStateAction<AspectRatio>>;
@@ -101,6 +108,7 @@ type Props = {
 	zoomCommands: ReturnType<typeof useZoomRegionCommands>;
 	annotationCommands: ReturnType<typeof useAnnotationRegionCommands>;
 	effectiveCursorTelemetry: ReturnType<typeof useTimelineState>["cursorTelemetry"];
+	recordingZoomMarkers: RecordingZoomMarker[];
 	effectiveShowCursor: boolean;
 	handleOpenCropEditor: () => void;
 	isCropping: boolean;
@@ -124,6 +132,8 @@ export function EditorPreviewPanel(props: Props) {
 	const { t: uiText } = useUiLocale();
 	const { shortcuts, isMac } = useShortcuts();
 	const [playbackResolution, setPlaybackResolution] = useState("1");
+	const [highlightTool, setHighlightTool] = useState<HighlightAnnotationType | null>(null);
+	const highlightTrigger = useRef<{ focus(): void } | null>(null);
 	const {
 		t,
 		videoPath,
@@ -165,6 +175,33 @@ export function EditorPreviewPanel(props: Props) {
 	const importFromDeviceLabel = t("ui.importFromDevice");
 	const annotationLabel = t("timeline.annotation.label");
 	const audioLabel = t("timeline.audio.label");
+	const highlightTools = [
+		{
+			type: "spotlight",
+			label: t("editing.spotlightHighlight", "Spotlight Highlight"),
+			Icon: Selection,
+		},
+		{
+			type: "text-highlight",
+			label: t("editing.inlineTextHighlight", "Inline Text Highlight"),
+			Icon: HighlighterCircle,
+		},
+	] as const;
+	const endHighlightSelection = () => {
+		setHighlightTool(null);
+		highlightTrigger.current?.focus();
+	};
+	const addHighlight = (selection?: AnnotationSelection) => {
+		if (!highlightTool) return;
+		const placement = videoPlaybackRef.current?.getAnnotationPlacement?.(selection);
+		if (!placement) return;
+		const track = timeline.annotationRegions.reduce(
+			(next, region) => Math.max(next, (region.trackIndex ?? 0) + 1),
+			0,
+		);
+		timelineRef.current?.addAnnotation(track, highlightTool, placement);
+		endHighlightSelection();
+	};
 	useEffect(() => {
 		if (cropWasOpen.current && !isCropping) cropButton.current?.focus();
 		cropWasOpen.current = isCropping;
@@ -190,7 +227,7 @@ export function EditorPreviewPanel(props: Props) {
 						className={
 							isCropping
 								? "hidden"
-								: "sliding-highlight-group flex h-10 shrink-0 items-center justify-center gap-3"
+								: "sliding-highlight-group flex min-h-10 shrink-0 flex-wrap items-center justify-center gap-x-3 gap-y-1 py-1.5"
 						}
 					>
 						<SlidingHighlight />
@@ -207,6 +244,7 @@ export function EditorPreviewPanel(props: Props) {
 							size="sm"
 							onClick={() => {
 								setIsPlaying(false);
+								setHighlightTool(null);
 								handleOpenCropEditor();
 							}}
 							disabled={!videoPath || !isPreviewReady}
@@ -217,6 +255,56 @@ export function EditorPreviewPanel(props: Props) {
 								{t("settings.sections.crop", "Crop")}
 							</span>
 						</Button>
+						{highlightTools.map(({ type, label, Icon }) => (
+							<Button
+								key={type}
+								variant="ghost"
+								size="icon"
+								className="size-7"
+								aria-label={label}
+								title={label}
+								aria-pressed={highlightTool === type}
+								disabled={!videoPath || !isPreviewReady}
+								onClick={(event) => {
+									if (highlightTool === type) {
+										endHighlightSelection();
+										return;
+									}
+									videoPlaybackRef.current?.pause();
+									setIsPlaying(false);
+									handleSelectAnnotation(null);
+									highlightTrigger.current = event.currentTarget;
+									setHighlightTool(type);
+								}}
+							>
+								<Icon className="size-4" aria-hidden="true" />
+							</Button>
+						))}
+						<AutoHighlightButton
+							source={{
+								path: videoPath,
+								sourcePath: props.videoSourcePath,
+								crop: appearance.cropRegion,
+								clips: timeline.clipRegions,
+								captions: projection.effectiveCaptionRegions,
+								cursor:
+									timeline.cursorTelemetrySourcePath === props.videoSourcePath
+										? timeline.cursorTelemetry
+										: [],
+								annotations: timeline.annotationRegions,
+								recordingZoomMarkers: props.recordingZoomMarkers,
+								existingZooms: timeline.zoomRegions,
+							}}
+							disabled={!videoPath || !isPreviewReady || isCropping}
+							getDuration={() =>
+								Math.round((videoPlaybackRef.current?.video?.duration || 0) * 1000)
+							}
+							apply={({ highlights, zooms }) => {
+								if (highlights.length)
+									annotationCommands.applyAutoHighlights(highlights);
+								if (zooms.length) zoomCommands.applyAutoZooms(zooms);
+							}}
+						/>
 					</div>
 					<div
 						className="flex min-h-0 w-full flex-1 items-stretch gap-3 px-4 py-3"
@@ -322,6 +410,13 @@ export function EditorPreviewPanel(props: Props) {
 											annotationCommands.handleAnnotationSizeChange,
 									}}
 								/>
+								{highlightTool && !isCropping && !isPlaying && isPreviewReady && (
+									<HighlightSelection
+										key={highlightTool}
+										onComplete={addHighlight}
+										onCancel={endHighlightSelection}
+									/>
+								)}
 							</div>
 						</div>
 					</div>
@@ -477,7 +572,10 @@ export function EditorPreviewPanel(props: Props) {
 							size="icon"
 							data-playback-toggle
 							className={`h-9 w-9 rounded-full ${isPlaying ? "bg-foreground/10 text-foreground hover:bg-foreground/20" : "bg-neutral-800 text-white hover:bg-neutral-700 dark:bg-white dark:text-black dark:hover:bg-white/90"}`}
-							onClick={playback.togglePlayPause}
+							onClick={() => {
+								setHighlightTool(null);
+								playback.togglePlayPause();
+							}}
 							title={
 								isPlaying ? t("editor.playback.pause") : t("editor.playback.play")
 							}

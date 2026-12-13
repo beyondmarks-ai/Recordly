@@ -19,6 +19,7 @@ export function projectCaptionCues(cues: CaptionCue[], clips: ClipRegion[]) {
 	return sortClipRegions(clips).flatMap((clip) => {
 		const sourceStart = getClipSourceStartMs(clip);
 		const sourceEnd = getClipSourceEndMs(clip);
+		const projectTime = (time: number) => clip.startMs + (time - sourceStart) / clip.speed;
 		return cues.flatMap((cue) => {
 			const start = Math.max(cue.startMs, sourceStart);
 			const end = Math.min(cue.endMs, sourceEnd);
@@ -30,8 +31,15 @@ export function projectCaptionCues(cues: CaptionCue[], clips: ClipRegion[]) {
 					sourceCueId: cue.id,
 					sourceCue: cue,
 					clip,
-					startMs: clip.startMs + (start - sourceStart) / clip.speed,
-					endMs: clip.startMs + (end - sourceStart) / clip.speed,
+					startMs: projectTime(start),
+					endMs: projectTime(end),
+					words: cue.words?.flatMap((word) => {
+						const from = Math.max(start, word.startMs);
+						const to = Math.min(end, word.endMs);
+						return from < to
+							? [{ ...word, startMs: projectTime(from), endMs: projectTime(to) }]
+							: [];
+					}),
 				},
 			];
 		});

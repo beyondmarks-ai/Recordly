@@ -1,8 +1,16 @@
 import {
+	getTextHighlightColors,
+	HIGHLIGHT_DIM,
+	HIGHLIGHT_GLOW,
+	HIGHLIGHT_OUTLINE,
+} from "@/components/video-editor/annotationHighlightStyle";
+import {
 	type AnnotationRegion,
 	BASE_PREVIEW_WIDTH,
 	BLUR_ANNOTATION_STRENGTH,
 } from "@/components/video-editor/types";
+import { getAnnotationGeometry } from "@/components/video-editor/videoPlayback/annotationGeometry";
+import { isAnnotationActiveAtTime } from "@/components/video-editor/videoPlayback/annotationVisibility";
 import { getAnnotationTextLayout, renderArrow, renderText } from "./annotationDrawing";
 
 export interface AnnotationRenderAssets {
@@ -39,6 +47,62 @@ function transformAnnotationRect(
 }
 
 const annotationImagePromiseCache = new Map<string, Promise<HTMLImageElement | null>>();
+
+function renderTextHighlight(
+	ctx: CanvasRenderingContext2D,
+	{ x, y, width, height }: AnnotationCoordinateRect,
+	scale: number,
+	palette: AnnotationRegion["highlightPalette"],
+) {
+	const colors = getTextHighlightColors(palette);
+	ctx.save();
+	ctx.beginPath();
+	ctx.roundRect(x, y, width, height, 2 * scale);
+	ctx.clip();
+	ctx.fillStyle = colors.fill;
+	ctx.fillRect(x, y, width, height);
+	ctx.fillStyle = colors.underline;
+	const underline = Math.min(height, 2 * scale);
+	ctx.fillRect(x, y + height - underline, width, underline);
+	ctx.restore();
+}
+
+function renderSpotlight(
+	ctx: CanvasRenderingContext2D,
+	{ x, y, width, height }: AnnotationCoordinateRect,
+	canvasWidth: number,
+	canvasHeight: number,
+	scale: number,
+) {
+	const radius = Math.min(12 * scale, width / 2, height / 2);
+	const stroke = Math.min(2 * scale, width / 2, height / 2);
+	ctx.save();
+	// Keep the entire hole inside the outer path even when the camera crops the target.
+	ctx.beginPath();
+	ctx.rect(
+		Math.min(0, x),
+		Math.min(0, y),
+		Math.max(canvasWidth, x + width) - Math.min(0, x),
+		Math.max(canvasHeight, y + height) - Math.min(0, y),
+	);
+	ctx.roundRect(x, y, width, height, radius);
+	ctx.fillStyle = HIGHLIGHT_DIM;
+	ctx.fill("evenodd");
+	ctx.beginPath();
+	ctx.roundRect(
+		x + stroke / 2,
+		y + stroke / 2,
+		width - stroke,
+		height - stroke,
+		Math.max(0, radius - stroke / 2),
+	);
+	ctx.strokeStyle = HIGHLIGHT_OUTLINE;
+	ctx.lineWidth = stroke;
+	ctx.shadowColor = HIGHLIGHT_GLOW;
+	ctx.shadowBlur = 12 * scale;
+	ctx.stroke();
+	ctx.restore();
+}
 
 let blurBufferCanvas: HTMLCanvasElement | null = null;
 
@@ -158,8 +222,8 @@ export async function renderAnnotations(
 	sceneTransform?: AnnotationSceneTransform,
 	coordinateRect?: AnnotationCoordinateRect,
 ): Promise<void> {
-	const activeAnnotations = annotations.filter(
-		(ann) => currentTimeMs >= ann.startMs && currentTimeMs <= ann.endMs,
+	const activeAnnotations = annotations.filter((ann) =>
+		isAnnotationActiveAtTime(ann, currentTimeMs),
 	);
 
 	const sortedAnnotations = [...activeAnnotations].sort((a, b) => a.zIndex - b.zIndex);
@@ -170,7 +234,8 @@ export async function renderAnnotations(
 		height: canvasHeight,
 	};
 
-	for (const annotation of sortedAnnotations) {
+	for (const region of sortedAnnotations) {
+		const annotation = getAnnotationGeometry(region, currentTimeMs);
 		const rect = transformAnnotationRect(
 			{
 				x: annotationRect.x + (annotation.position.x / 100) * annotationRect.width,
@@ -184,6 +249,14 @@ export async function renderAnnotations(
 		const effectiveScaleFactor = scaleFactor * (sceneTransform?.scale ?? 1);
 
 		switch (annotation.type) {
+			case "spotlight":
+				renderSpotlight(ctx, rect, canvasWidth, canvasHeight, effectiveScaleFactor);
+				break;
+
+			case "text-highlight":
+				renderTextHighlight(ctx, rect, effectiveScaleFactor, annotation.highlightPalette);
+				break;
+
 			case "text":
 				renderText(ctx, annotation, x, y, width, height, effectiveScaleFactor);
 				break;
@@ -289,6 +362,15 @@ export async function renderAnnotationToCanvas(
 	ctx.imageSmoothingQuality = "high";
 
 	switch (annotation.type) {
+		case "text-highlight":
+			renderTextHighlight(
+				ctx,
+				{ x: 0, y: 0, width, height },
+				scaleFactor,
+				annotation.highlightPalette,
+			);
+			break;
+
 		case "text":
 			renderText(ctx, annotation, 0, 0, canvasWidth, canvasHeight, scaleFactor);
 			break;
@@ -315,8 +397,8 @@ export async function renderAnnotationToCanvas(
 			);
 			break;
 		case "blur":
-			// Blur annotations must sample already-rendered scene pixels,
-			// so they cannot be rasterized as standalone sprites.
+		case "spotlight":
+			// These effects need the full composited frame.
 			return null;
 	}
 

@@ -1,5 +1,6 @@
 import type { Span } from "dnd-timeline";
 import { type Dispatch, type MutableRefObject, type SetStateAction, useCallback } from "react";
+import type { GeneratedAutoZoom } from "../autoHighlights/zoomPlanning";
 import {
 	clampFocusToDepth,
 	DEFAULT_AUTO_ZOOM_DEPTH,
@@ -111,6 +112,27 @@ export function useZoomRegionCommands({
 		[nextZoomIdRef, setZoomRegions],
 	);
 
+	const applyAutoZooms = useCallback(
+		(zooms: GeneratedAutoZoom[]) => {
+			const candidates: ZoomRegion[] = zooms.map((zoom) => ({
+				...zoom,
+				id: `zoom-${nextZoomIdRef.current++}`,
+				focusSpace: "source",
+			}));
+			setZoomRegions((current) => {
+				const preserved = current.filter((region) => !region.autoZoom);
+				const accepted = candidates.filter(
+					(zoom) =>
+						!preserved.some(
+							(region) => region.startMs < zoom.endMs && region.endMs > zoom.startMs,
+						),
+				);
+				return accepted.length ? [...preserved, ...accepted] : current;
+			});
+		},
+		[nextZoomIdRef, setZoomRegions],
+	);
+
 	const handleZoomSpanChange = useCallback(
 		(id: string, span: Span) => {
 			setZoomRegions((current) =>
@@ -183,6 +205,7 @@ export function useZoomRegionCommands({
 	}, [setZoomRegions]);
 
 	return {
+		applyAutoZooms,
 		handleSelectZoom,
 		handleZoomAdded,
 		handleZoomSuggested,

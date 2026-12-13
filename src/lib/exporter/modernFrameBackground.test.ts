@@ -201,7 +201,7 @@ describe("ModernFrameRenderer blur export path", () => {
 		renderer.annotations.annotationScaleFactor = 1;
 		renderer.annotations.annotationAssets = { imageCache: new Map() };
 
-		await renderer.annotations.composeBlurAnnotationFrame(500);
+		await renderer.annotations.composeAnnotationFrame(500);
 
 		expect(renderAnnotations).toHaveBeenCalledTimes(1);
 		expect(renderer.getCanvas()).not.toBe(sourceCanvas);

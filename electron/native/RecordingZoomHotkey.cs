@@ -31,6 +31,7 @@ internal static class RecordingZoomHotkey
     private static UIntPtr pointerTimer;
     private static long pointerHold;
     private static long caretHold;
+    private static long lastTypingAt;
     private static int typed;
     private static volatile bool running = true;
 
@@ -145,7 +146,20 @@ internal static class RecordingZoomHotkey
         {
             Volatile.Write(ref typed, 1);
         }
+        else if (down && !leftAltDown && (Marshal.ReadInt32(data, 8) & KeyInjected) == 0 &&
+            IsTextEntryKey(key) && GetAsyncKeyState(0x11) >= 0 && GetAsyncKeyState(RightAlt) >= 0 &&
+            GetAsyncKeyState(0x5B) >= 0 && GetAsyncKeyState(0x5C) >= 0)
+        {
+            Interlocked.Exchange(ref lastTypingAt, Now());
+        }
         return CallNextHookEx(IntPtr.Zero, code, action, data);
+    }
+
+    private static bool IsTextEntryKey(int key)
+    {
+        return key == 0x08 || key == 0x0D || key == 0x20 ||
+            (key >= 0x30 && key <= 0x39) || (key >= 0x41 && key <= 0x5A) ||
+            (key >= 0x60 && key <= 0x6F) || (key >= 0xBA && key <= 0xE2);
     }
 
     private static long Now() { return DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(); }
@@ -194,6 +208,7 @@ internal static class RecordingZoomHotkey
     private static void TrackCaret()
     {
         long lastHold = 0;
+        long sampledTypingAt = 0;
         Point last = new Point();
         while (running)
         {
@@ -208,8 +223,30 @@ internal static class RecordingZoomHotkey
                 lastHold = started;
                 last = position;
             }
+            long typingAt = Interlocked.Read(ref lastTypingAt);
+            if (started == 0 && typingAt > sampledTypingAt)
+            {
+                sampledTypingAt = typingAt;
+                if (Now() - typingAt <= 250 && TryTypingCaret(out position) &&
+                    Interlocked.Read(ref caretHold) == 0)
+                    Publish("typing {0} {1} {2}", typingAt, position.X, position.Y);
+            }
             Thread.Sleep(70);
         }
+    }
+
+    private static bool TryTypingCaret(out Point position)
+    {
+        position = new Point();
+        try
+        {
+            AutomationElement focused = AutomationElement.FocusedElement;
+            return focused != null && !focused.Current.IsPassword &&
+                (TryNativeCaret(out position) || TryAccessibleCaret(out position));
+        }
+        catch (ElementNotAvailableException) { return false; }
+        catch (COMException) { return false; }
+        catch (InvalidOperationException) { return false; }
     }
 
     private static bool TryNativeCaret(out Point position)

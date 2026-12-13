@@ -12,6 +12,8 @@ import { easeOutZoom, smoothStep } from "./mathUtils";
 import { getZoomTransitionDurationMs, sampleZoomTransition } from "./zoomTransition";
 
 const RECORDED_ZOOM_RELEASE_MS = 500;
+const SUBJECT_ZOOM_RAMP_MS = 260;
+type ZoomEnvelopeRegion = Pick<ZoomRegion, "startMs" | "endMs" | "focusPath" | "autoZoom">;
 
 export type DominantRegionOptions = {
 	sourceCrop?: CropRegion;
@@ -46,14 +48,20 @@ function positiveDuration(value: number | undefined, fallback: number) {
 	return Number.isFinite(value) ? Math.max(1, value!) : fallback;
 }
 
-function entryDuration(region: Pick<ZoomRegion, "focusPath">, requested?: number) {
+function entryDuration(region: ZoomEnvelopeRegion, requested?: number) {
 	const duration = positiveDuration(requested, DEFAULT_ZOOM_IN_DURATION_MS);
-	return region.focusPath ? Math.min(180, duration) : duration;
+	if (region.focusPath) return Math.min(180, duration);
+	return region.autoZoom === "subject" ? Math.min(SUBJECT_ZOOM_RAMP_MS, duration) : duration;
+}
+
+function exitDuration(region: ZoomEnvelopeRegion, requested?: number) {
+	const duration = positiveDuration(requested, DEFAULT_ZOOM_OUT_DURATION_MS);
+	return region.autoZoom === "subject" ? Math.min(SUBJECT_ZOOM_RAMP_MS, duration) : duration;
 }
 
 /** Transition clocks are independent; short blocks overlap their ramps. */
 export function getZoomRegionTiming(
-	region: Pick<ZoomRegion, "startMs" | "endMs" | "focusPath">,
+	region: ZoomEnvelopeRegion,
 	options: Pick<DominantRegionOptions, "zoomInDurationMs" | "zoomOutDurationMs"> = {},
 ) {
 	const cinematic = isCinematicZoomMotion(options);
@@ -67,7 +75,7 @@ export function getZoomRegionTiming(
 			? region.endMs
 			: region.endMs -
 				getZoomTransitionDurationMs(
-					positiveDuration(options.zoomOutDurationMs, DEFAULT_ZOOM_OUT_DURATION_MS),
+					exitDuration(region, options.zoomOutDurationMs),
 					cinematic,
 				),
 		zoomOutEnd: region.focusPath ? region.endMs + RECORDED_ZOOM_RELEASE_MS : region.endMs,
@@ -75,7 +83,7 @@ export function getZoomRegionTiming(
 }
 
 export function computeRegionStrength(
-	region: Pick<ZoomRegion, "startMs" | "endMs" | "focusPath">,
+	region: ZoomEnvelopeRegion,
 	timeMs: number,
 	options: Pick<DominantRegionOptions, "zoomInDurationMs" | "zoomOutDurationMs"> = {},
 	nextZoomStartMs?: number,
@@ -100,7 +108,7 @@ export function computeRegionStrength(
 	}
 	const exit = sampleZoomTransition(
 		(timeMs - zoomOutStart) / (region.endMs - zoomOutStart),
-		positiveDuration(options.zoomOutDurationMs, DEFAULT_ZOOM_OUT_DURATION_MS),
+		exitDuration(region, options.zoomOutDurationMs),
 		cinematic,
 	);
 	return entry * (1 - exit);
@@ -214,6 +222,8 @@ function getConnectedRegionPairs(regions: ZoomRegion[], options: DominantRegionO
 		if (
 			currentRegion.focusPath ||
 			nextRegion.focusPath ||
+			currentRegion.autoZoom === "subject" ||
+			nextRegion.autoZoom === "subject" ||
 			gapMs < 0 ||
 			gapMs > gapLimit ||
 			currentRegion.endMs <= currentRegion.startMs ||

@@ -83,6 +83,9 @@ Use drag-and-drop timeline tools for zooms, trims, speed regions, annotations, e
 - Hold Caps Lock on Windows to record a zoom that starts at the pointer and follows the text caret while typing. Release the key to end the zoom.
 - Hold the left Alt key on Windows to record a zoom that follows the pointer. Release Alt to zoom back out.
 - Press Ctrl+Alt+Z (Cmd+Option+Z on macOS) to place a short zoom at the pointer while recording
+- Press Ctrl+Alt+Shift+H (Cmd+Option+Shift+H on macOS) over a target while recording to mark it for Auto highlights.
+- Auto uses the active Google Cloud CLI configuration for Gemini. Set `SARVAM_API_KEY` in the Electron app's environment to enable Hinglish narration transcription.
+- Auto builds editable zooms from typing, recorded clicks, and verified highlight targets.
 - Use native capture backends where supported
 - Resume editing from saved `.recordly` project files
 - Open existing recordings or existing project files from the app

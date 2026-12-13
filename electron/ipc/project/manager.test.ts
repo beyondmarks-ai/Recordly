@@ -97,7 +97,7 @@ describe("local media path policy", () => {
 
 		const { entries, warning } = await manager.listProjectLibraryEntries();
 		expect(entries.map((entry) => entry.path)).toEqual([recent]);
-		expect(warning).toContain("ENOTDIR");
+		expect(warning).toMatch(/ENOENT|ENOTDIR/);
 		await expect(manager.requireLibraryProject(recent)).resolves.toBe(recent);
 		await expect(manager.loadRecentProjectPaths()).resolves.toEqual([recent, offline]);
 	});

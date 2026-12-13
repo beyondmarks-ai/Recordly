@@ -13,6 +13,7 @@ vi.mock("electron", () => ({
 	ipcMain: {
 		handle: (name: string, handler: (...args: unknown[]) => Promise<unknown>) =>
 			state.handlers.set(name, handler),
+		on: vi.fn(),
 	},
 	BrowserWindow: { getAllWindows: () => [] },
 	dialog: { showOpenDialog: state.pickFile },

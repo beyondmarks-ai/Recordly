@@ -1,6 +1,7 @@
 import type { Span } from "dnd-timeline";
 import { type Dispatch, type MutableRefObject, type SetStateAction, useCallback } from "react";
 import { useScopedT } from "@/contexts/I18nContext";
+import type { GeneratedHighlight } from "../autoHighlights/generate";
 import {
 	type AnnotationRegion,
 	DEFAULT_ANNOTATION_POSITION,
@@ -90,6 +91,35 @@ export function useAnnotationRegionCommands({
 		[setAnnotationRegions],
 	);
 
+	const applyAutoHighlights = useCallback(
+		(highlights: GeneratedHighlight[]) => {
+			const regions = highlights.map((highlight) => ({
+				...highlight,
+				id: `annotation-${nextAnnotationIdRef.current++}`,
+				zIndex: nextAnnotationZIndexRef.current++,
+				style: { ...DEFAULT_ANNOTATION_STYLE },
+				autoHighlight: true,
+			}));
+			setAnnotationRegions((current) => {
+				const manual = current.filter((region) => !region.autoHighlight);
+				const firstTrack = manual.reduce(
+					(next, region) => Math.max(next, (region.trackIndex ?? 0) + 1),
+					0,
+				);
+				const trackEnds: number[] = [];
+				const generated = regions.map((region) => {
+					const available = trackEnds.findIndex((end) => end <= region.startMs);
+					const track = available >= 0 ? available : trackEnds.length;
+					trackEnds[track] = region.endMs;
+					return { ...region, trackIndex: firstTrack + track };
+				});
+				return [...manual, ...generated];
+			});
+			onSelectAnnotation(null);
+		},
+		[nextAnnotationIdRef, nextAnnotationZIndexRef, onSelectAnnotation, setAnnotationRegions],
+	);
+
 	const handleAnnotationDelete = useCallback(
 		(id: string) => {
 			setAnnotationRegions((current) => current.filter((region) => region.id !== id));
@@ -119,6 +149,10 @@ export function useAnnotationRegionCommands({
 				current.map((region) => {
 					if (region.id !== id) return region;
 					const updated = { ...region, type };
+					if (type !== "spotlight" && type !== "text-highlight") {
+						updated.highlightPath = undefined;
+						updated.autoHighlight = undefined;
+					}
 					if (type === "text")
 						updated.content = region.textContent || te("enterText", "Enter text...");
 					else if (type === "image") updated.content = region.imageContent || "";
@@ -128,6 +162,8 @@ export function useAnnotationRegionCommands({
 					} else if (type === "blur") {
 						updated.content = "";
 						if (region.blurIntensity === undefined) updated.blurIntensity = 20;
+					} else {
+						updated.content = "";
 					}
 					return updated;
 				}),
@@ -194,15 +230,18 @@ export function useAnnotationRegionCommands({
 		[updateRegion],
 	);
 	const handleAnnotationPositionChange = useCallback(
-		(id: string, position: { x: number; y: number }) => updateRegion(id, { position }),
+		(id: string, position: { x: number; y: number }) =>
+			updateRegion(id, { position, highlightPath: undefined }),
 		[updateRegion],
 	);
 	const handleAnnotationSizeChange = useCallback(
-		(id: string, size: { width: number; height: number }) => updateRegion(id, { size }),
+		(id: string, size: { width: number; height: number }) =>
+			updateRegion(id, { size, highlightPath: undefined }),
 		[updateRegion],
 	);
 
 	return {
+		applyAutoHighlights,
 		handleAnnotationAdded,
 		handleAnnotationSpanChange,
 		handleAnnotationDelete,

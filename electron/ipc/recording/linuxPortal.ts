@@ -94,7 +94,7 @@ export function parsePortalProbeOutput(
 	};
 }
 
-export async function captureLinuxPortalZoomMarker() {
+export async function captureLinuxPortalZoomMarker(highlight = false) {
 	const child = captureProcess;
 	if (
 		!child ||
@@ -109,7 +109,7 @@ export async function captureLinuxPortalZoomMarker() {
 	}
 	zoomMarkerWrites.add(child);
 	try {
-		await sendNativeCaptureCommand(child, "mark-zoom\n");
+		await sendNativeCaptureCommand(child, highlight ? "mark-highlight\n" : "mark-zoom\n");
 	} catch (error) {
 		console.warn("Could not mark a Wayland recording zoom:", error);
 	} finally {

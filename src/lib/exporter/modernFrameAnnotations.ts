@@ -1,5 +1,6 @@
 import { Sprite, Texture } from "pixi.js";
 import { BASE_PREVIEW_WIDTH } from "@/components/video-editor/types";
+import { isAnnotationActiveAtTime } from "@/components/video-editor/videoPlayback/annotationVisibility";
 import {
 	type AnnotationRenderAssets,
 	renderAnnotations,
@@ -47,12 +48,13 @@ export class FrameAnnotations {
 		return recordingWidth / BASE_PREVIEW_WIDTH;
 	}
 
-	hasActiveBlurAnnotations(timeMs: number): boolean {
+	hasActiveCompositeAnnotations(timeMs: number): boolean {
 		return (this.context.config.annotationRegions ?? []).some(
 			(annotation) =>
-				annotation.type === "blur" &&
-				timeMs >= annotation.startMs &&
-				timeMs <= annotation.endMs,
+				(annotation.type === "blur" ||
+					annotation.type === "spotlight" ||
+					annotation.highlightPath?.length) &&
+				isAnnotationActiveAtTime(annotation, timeMs),
 		);
 	}
 
@@ -85,7 +87,7 @@ export class FrameAnnotations {
 		return this.exportCompositeCanvas;
 	}
 
-	async composeBlurAnnotationFrame(timeMs: number): Promise<void> {
+	async composeAnnotationFrame(timeMs: number): Promise<void> {
 		if (!this.context.scene.app) {
 			this.outputCanvasOverride = null;
 			return;
@@ -138,6 +140,7 @@ export class FrameAnnotations {
 		);
 
 		for (const annotation of annotations) {
+			if (annotation.highlightPath?.length) continue;
 			const annotationRect = this.context.geometry.layoutCache?.maskRect ?? {
 				x: 0,
 				y: 0,
@@ -175,14 +178,12 @@ export class FrameAnnotations {
 
 	updateAnnotationLayer(currentTimeMs: number): void {
 		for (const entry of this.annotationSprites) {
-			entry.sprite.visible =
-				currentTimeMs >= entry.annotation.startMs &&
-				currentTimeMs <= entry.annotation.endMs;
+			entry.sprite.visible = isAnnotationActiveAtTime(entry.annotation, currentTimeMs);
 		}
 	}
 
 	async renderOutput(timeMs: number): Promise<void> {
-		if (this.hasActiveBlurAnnotations(timeMs)) {
+		if (this.hasActiveCompositeAnnotations(timeMs)) {
 			const annotationContainerVisible =
 				this.context.scene.annotationContainer?.visible ?? true;
 			const captionContainerVisible = this.context.scene.captionContainer?.visible ?? true;
@@ -203,7 +204,7 @@ export class FrameAnnotations {
 				this.context.scene.captionContainer.visible = captionContainerVisible;
 			}
 
-			await this.composeBlurAnnotationFrame(timeMs);
+			await this.composeAnnotationFrame(timeMs);
 			return;
 		}
 

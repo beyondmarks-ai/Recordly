@@ -185,8 +185,8 @@ it("bypasses blur annotation compositing during gaps and clears stale composite 
 		captionContainer: captions,
 	});
 	Object.assign(renderer.annotations, {
-		hasActiveBlurAnnotations: () => true,
-		composeBlurAnnotationFrame: compose,
+		hasActiveCompositeAnnotations: () => true,
+		composeAnnotationFrame: compose,
 		outputCanvasOverride: createMockCanvas(),
 	});
 	await renderer.renderFrame(null, 0, 0, 33333, 1500000);

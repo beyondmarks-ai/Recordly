@@ -1,4 +1,5 @@
-import { contextBridge, ipcRenderer, webUtils } from "electron";
+import { contextBridge, type IpcRendererEvent, ipcRenderer, webUtils } from "electron";
+import type { AutoHighlightFrame, AutoHighlightResponse } from "../src/shared/autoHighlights";
 import type { CaptionModelDownloadProgress, CaptionModelId } from "../src/shared/captionModels";
 import type { TabletInkOverlayFrame, TabletInkStatus } from "../src/shared/tabletInk";
 import type { CloudBillingInput } from "../src/types/cloudBilling";
@@ -191,6 +192,23 @@ function settleNativeVideoExportPendingRequests(
 }
 
 contextBridge.exposeInMainWorld("electronAPI", {
+	analyzeAutoHighlights: (frames: AutoHighlightFrame[]): Promise<AutoHighlightResponse> =>
+		ipcRenderer.invoke("analyze-auto-highlights", frames),
+	cancelAutoHighlightAnalysis: () => ipcRenderer.send("cancel-auto-highlight-analysis"),
+	prepareAutoNarration: (
+		path: string,
+		options?: import("../src/shared/autoHighlights").AutoNarrationOptions,
+	) => ipcRenderer.invoke("prepare-auto-narration", path, options),
+	onAutoNarrationProgress: (
+		callback: (progress: import("../src/shared/autoHighlights").AutoNarrationProgress) => void,
+	) => {
+		const handler = (_event: IpcRendererEvent, progress: Parameters<typeof callback>[0]) =>
+			callback(progress);
+		ipcRenderer.on("auto-narration-progress", handler);
+		return () => ipcRenderer.removeListener("auto-narration-progress", handler);
+	},
+	getHighlightOcrModels: (): Promise<ArrayBuffer[] | null> =>
+		ipcRenderer.invoke("get-highlight-ocr-models"),
 	setAppLocale: (locale: string) => ipcRenderer.invoke("set-app-locale", locale),
 	optimizeGif: (requestId: string, data: ArrayBuffer) =>
 		ipcRenderer.invoke("optimize-gif", requestId, data),
@@ -640,7 +658,8 @@ contextBridge.exposeInMainWorld("electronAPI", {
 	setTabletInkEnabled: (enabled: boolean) =>
 		ipcRenderer.invoke("set-tablet-ink-enabled", enabled),
 	onTabletInkOverlayFrame: (callback: (frame: TabletInkOverlayFrame) => void) => {
-		const listener = (_event: Electron.IpcRendererEvent, frame: TabletInkOverlayFrame) => callback(frame);
+		const listener = (_event: Electron.IpcRendererEvent, frame: TabletInkOverlayFrame) =>
+			callback(frame);
 		ipcRenderer.on("tablet-ink-overlay-frame", listener);
 		return () => ipcRenderer.removeListener("tablet-ink-overlay-frame", listener);
 	},

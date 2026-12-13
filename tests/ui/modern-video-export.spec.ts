@@ -1,6 +1,29 @@
 import { expect, test } from "@playwright/test";
 import type { ExportProgress } from "../../src/lib/exporter/types";
 
+test("a real MP4 contains the timed spotlight and inline marker", async ({ page }) => {
+	test.setTimeout(60_000);
+	await page.route("**/tests/ui/wasm/web-demuxer.wasm", (route) =>
+		route.fulfill({ path: "public/wasm/web-demuxer.wasm", contentType: "application/wasm" }),
+	);
+	await page.goto("/tests/ui/modern-video-export.html");
+	await page.getByRole("button", { name: "Export highlights MP4", exact: true }).click();
+	const report = page.locator("#result");
+	await expect(report).toHaveAttribute("data-state", "done", { timeout: 45_000 });
+	const result = JSON.parse(await report.innerText());
+	expect(result.error, JSON.stringify(result)).toBeUndefined();
+	expect(result.output).toMatchObject({ container: "mp4", frameCount: 90 });
+	const [outsideSpotlight, insideMarker] = result.playback.samplePixels;
+	// Both sample points are yellow in the source. Dimming lowers red and green
+	// equally, while the amber marker shifts the yellow towards orange.
+	expect(outsideSpotlight[0]).toBeGreaterThan(100);
+	expect(outsideSpotlight[0]).toBeLessThan(165);
+	expect(outsideSpotlight[1]).toBeLessThan(165);
+	expect(insideMarker[0]).toBeGreaterThan(245);
+	expect(insideMarker[1]).toBeGreaterThan(195);
+	expect(insideMarker[1]).toBeLessThan(245);
+});
+
 test("a crashed video reader restarts immediately and produces a playable MP4", async ({
 	page,
 }, testInfo) => {

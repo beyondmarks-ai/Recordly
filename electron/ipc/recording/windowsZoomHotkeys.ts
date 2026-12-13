@@ -11,6 +11,7 @@ type ZoomHotkeyInput =
 			follow: "caret" | "pointer";
 	  }
 	| { kind: "focus"; hold: number; timeMs: number; cursor: Electron.Point }
+	| { kind: "typing"; timeMs: number; cursor: Electron.Point }
 	| { kind: "end"; hold: number; timeMs: number };
 
 export function listenForWindowsRecordingZoom(onInput: (event: ZoomHotkeyInput) => void) {
@@ -27,6 +28,15 @@ export function listenForWindowsRecordingZoom(onInput: (event: ZoomHotkeyInput) 
 	});
 	messages.on("line", (line) => {
 		if (!active) return;
+		const typing = /^typing (\d{13}) (-?\d{1,10}) (-?\d{1,10})$/.exec(line);
+		if (typing) {
+			onInput({
+				kind: "typing",
+				timeMs: Number(typing[1]),
+				cursor: { x: Number(typing[2]), y: Number(typing[3]) },
+			});
+			return;
+		}
 		const start = /^start (\d{13}) (-?\d{1,10}) (-?\d{1,10})( pointer)?$/.exec(line);
 		if (start) {
 			const timeMs = Number(start[1]);

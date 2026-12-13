@@ -26,6 +26,8 @@ export function normalizeProjectTimeline(editor: Partial<ProjectEditorState>) {
 						: rawStart + 1000;
 					const startMs = Math.max(0, Math.min(rawStart, rawEnd));
 					const endMs = Math.max(startMs + 1, rawEnd);
+					const autoZoom = region.autoZoom;
+					const legacyTyping = "autoTyping" in region && region.autoTyping === true;
 
 					return {
 						id: region.id,
@@ -57,6 +59,11 @@ export function normalizeProjectTimeline(editor: Partial<ProjectEditorState>) {
 						...(Array.isArray(region.focusPath)
 							? { focusPath: normalizeZoomFocusPath(region.focusPath) }
 							: {}),
+						...(autoZoom === "typing" || autoZoom === "click" || autoZoom === "subject"
+							? { autoZoom }
+							: legacyTyping
+								? { autoZoom: "typing" as const }
+								: {}),
 					};
 				})
 		: [];

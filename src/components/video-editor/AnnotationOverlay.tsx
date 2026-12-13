@@ -4,6 +4,12 @@ import { useScopedT } from "@/contexts/I18nContext";
 import { getSquircleCssRadius } from "@/lib/geometry/squircle";
 import { cn } from "@/lib/utils";
 import { getArrowComponent } from "./ArrowSvgs";
+import {
+	getTextHighlightColors,
+	HIGHLIGHT_DIM,
+	HIGHLIGHT_GLOW,
+	HIGHLIGHT_OUTLINE,
+} from "./annotationHighlightStyle";
 import { type AnnotationRegion, BASE_PREVIEW_WIDTH, BLUR_ANNOTATION_STRENGTH } from "./types";
 
 type Rect = {
@@ -37,12 +43,12 @@ interface AnnotationOverlayProps {
 	isSelectedBoost: boolean; // Boost z-index when selected for easy editing
 }
 
-function positivePercent(value: number) {
+function positivePercent(value: number, minimum: number) {
 	if (!Number.isFinite(value)) {
 		return 0;
 	}
 
-	return Math.max(1, value);
+	return Math.max(minimum, value);
 }
 
 /** Render an annotation in preview space with editor drag and resize controls. */
@@ -64,6 +70,12 @@ export function AnnotationOverlay({
 	isSelectedBoost,
 }: AnnotationOverlayProps) {
 	const te = useScopedT("editing");
+	const isHighlight = annotation.type === "spotlight" || annotation.type === "text-highlight";
+	const labels: Partial<Record<AnnotationRegion["type"], string>> = {
+		text: te("textAnnotation", "Text annotation"),
+		spotlight: te("spotlightHighlight", "Spotlight Highlight"),
+		"text-highlight": te("inlineTextHighlight", "Inline Text Highlight"),
+	};
 	const safeRecordingRect =
 		recordingRect.width > 0 && recordingRect.height > 0
 			? recordingRect
@@ -144,9 +156,11 @@ export function AnnotationOverlay({
 			size: {
 				width: positivePercent(
 					(nextSceneWidth / Math.max(1, safeRecordingRect.width)) * 100,
+					isHighlight ? 0.01 : 1,
 				),
 				height: positivePercent(
 					(nextSceneHeight / Math.max(1, safeRecordingRect.height)) * 100,
+					isHighlight ? 0.01 : 1,
 				),
 			},
 		};
@@ -257,6 +271,33 @@ export function AnnotationOverlay({
 					</div>
 				);
 
+			case "spotlight":
+				return (
+					<div
+						data-spotlight-highlight
+						className="h-full w-full"
+						style={{
+							borderRadius: 12 * sizeScale,
+							boxShadow: `inset 0 0 0 ${2 * sizeScale}px ${HIGHLIGHT_OUTLINE}, 0 0 ${12 * sizeScale}px ${HIGHLIGHT_GLOW}, 0 0 0 calc(100vmax + ${Math.max(Math.abs(x), Math.abs(y))}px) ${HIGHLIGHT_DIM}`,
+						}}
+					/>
+				);
+
+			case "text-highlight": {
+				const colors = getTextHighlightColors(annotation.highlightPalette);
+				return (
+					<div
+						data-inline-text-highlight
+						className="h-full w-full"
+						style={{
+							borderRadius: 2 * sizeScale,
+							backgroundColor: colors.fill,
+							boxShadow: `inset 0 -${2 * sizeScale}px ${colors.underline}`,
+						}}
+					/>
+				);
+			}
+
 			case "blur": {
 				const currentBlurStrength = annotation.blurIntensity ?? BLUR_ANNOTATION_STRENGTH;
 				const blurPx = currentBlurStrength * sizeScale;
@@ -285,19 +326,21 @@ export function AnnotationOverlay({
 		<Rnd
 			ref={rndRef}
 			tabIndex={0}
-			aria-label={
-				annotation.type === "text"
-					? te("textAnnotation", "Text annotation")
-					: te("annotation", "Annotation")
-			}
+			aria-label={labels[annotation.type] ?? te("annotation", "Annotation")}
 			onDoubleClick={beginTextEdit}
 			disableDragging={isEditing}
 			cancel="textarea"
 			data-annotation-id={annotation.id}
 			position={{ x, y }}
 			size={{ width, height }}
-			minWidth={Math.max(1, safeRecordingRect.width * sceneTransform.scale * 0.01)}
-			minHeight={Math.max(1, safeRecordingRect.height * sceneTransform.scale * 0.01)}
+			minWidth={
+				isHighlight ? 1 : Math.max(1, safeRecordingRect.width * sceneTransform.scale * 0.01)
+			}
+			minHeight={
+				isHighlight
+					? 1
+					: Math.max(1, safeRecordingRect.height * sceneTransform.scale * 0.01)
+			}
 			scale={interactionScale}
 			onDragStart={(_event, data) => {
 				dragOriginRef.current = { x: data.x, y: data.y };
@@ -344,7 +387,7 @@ export function AnnotationOverlay({
 				// Selection chrome must not shrink or tint the pixels being censored.
 				outline: isSelected ? "2px solid rgba(37, 99, 235, 0.8)" : "none",
 				backgroundColor:
-					isSelected && annotation.type !== "blur"
+					isSelected && annotation.type !== "blur" && !isHighlight
 						? "rgba(37, 99, 235, 0.1)"
 						: "transparent",
 				boxShadow: isSelected ? "0 0 0 1px rgba(37, 99, 235, 0.35)" : "none",

@@ -21,6 +21,7 @@ enum StdinCommand {
     Pause,
     Resume,
     MarkZoom,
+    MarkHighlight,
 }
 
 fn main() {
@@ -349,6 +350,7 @@ async fn forward_stdin_commands(sender: &pipewire::channel::Sender<Command>) {
                     "pause" => StdinCommand::Pause,
                     "resume" => StdinCommand::Resume,
                     "mark-zoom" => StdinCommand::MarkZoom,
+                    "mark-highlight" => StdinCommand::MarkHighlight,
                     _ => continue,
                 };
                 let stop = matches!(command, StdinCommand::Stop);
@@ -364,7 +366,8 @@ async fn forward_stdin_commands(sender: &pipewire::channel::Sender<Command>) {
             StdinCommand::Stop => return,
             StdinCommand::Pause => Command::Pause,
             StdinCommand::Resume => Command::Resume,
-            StdinCommand::MarkZoom => Command::MarkZoom,
+            StdinCommand::MarkZoom => Command::Mark("manual-zoom"),
+            StdinCommand::MarkHighlight => Command::Mark("highlight-mark"),
         };
         let _ = sender.send(forwarded);
     }

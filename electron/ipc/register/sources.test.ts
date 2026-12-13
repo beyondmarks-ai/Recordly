@@ -22,6 +22,7 @@ vi.mock("electron", () => ({
 	app: {
 		getName: () => "Recordly",
 		focus: vi.fn(),
+		on: vi.fn(),
 	},
 	BrowserWindow: { getAllWindows: () => [] },
 	desktopCapturer: { getSources: mocks.sources },

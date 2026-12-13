@@ -1,6 +1,7 @@
 import type { ChildProcess } from "node:child_process";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
+import { createReadStream } from "node:fs";
 import path from "node:path";
 import react from "@vitejs/plugin-react";
 import { defineConfig, loadEnv, type Plugin } from "vite";
@@ -11,6 +12,31 @@ import {
 	type ElectronDevQueue,
 } from "./scripts/electronDevProcessLifecycle";
 import { getElectronDevArgs, prepareElectronDevRuntime } from "./scripts/electronDevRuntime";
+
+function serveOcrRuntime(): Plugin {
+	const files = {
+		"ort-wasm-simd-threaded.jsep.mjs": "text/javascript",
+		"ort-wasm-simd-threaded.jsep.wasm": "application/wasm",
+	};
+	return {
+		name: "recordly-ocr-runtime",
+		configureServer(server) {
+			server.middlewares.use("/__recordly_ocr_ort", (request, response, next) => {
+				const name = request.url?.split("?")[0].slice(1) as keyof typeof files;
+				if (!Object.hasOwn(files, name)) return next();
+				response.setHeader("Content-Type", files[name]);
+				createReadStream(
+					path.join(__dirname, "node_modules", "onnxruntime-web", "dist", name),
+				)
+					.on("error", () => {
+						response.statusCode = 404;
+						response.end();
+					})
+					.pipe(response);
+			});
+		},
+	};
+}
 
 function rendererContentSecurityPolicy(mode: string): Plugin {
 	const env = loadEnv(mode, __dirname, "VITE_");
@@ -139,6 +165,7 @@ export default defineConfig(({ mode }) => ({
 				mode === "ui" || process.env.RECORDLY_RENDERER_ONLY === "1" ? ".vite-ui" : ".vite",
 			),
 	server: {
+		watch: { ignored: ["**/docs/evidence/**"] },
 		// A normal Electron launch must share one loopback address and port with other dev launches.
 		...(mode !== "ui" && process.env.RECORDLY_RENDERER_ONLY !== "1"
 			? { host: "127.0.0.1", strictPort: true }
@@ -147,6 +174,7 @@ export default defineConfig(({ mode }) => ({
 		...(process.env.RECORDLY_UI_TEST_RUN === "1" ? { hmr: false, watch: null } : {}),
 	},
 	plugins: [
+		serveOcrRuntime(),
 		react(),
 		rendererContentSecurityPolicy(mode),
 		...(mode === "ui" || process.env.RECORDLY_RENDERER_ONLY === "1"
@@ -238,6 +266,7 @@ export default defineConfig(({ mode }) => ({
 					}),
 				]),
 	],
+	worker: { format: "es" },
 	resolve: {
 		alias: {
 			"@": path.resolve(__dirname, "src"),
@@ -247,8 +276,16 @@ export default defineConfig(({ mode }) => ({
 		entries: ["index.html"],
 		// Prebundle the lazy timeline before React mounts. Discovering it later can
 		// replace shared React chunks while an editor is already using the old ones.
-		include: ["use-sync-external-store/shim", "dnd-timeline"],
+		include: [
+			"use-sync-external-store/shim",
+			"dnd-timeline",
+			"@paddleocr/paddleocr-js > clipper-lib",
+			"@paddleocr/paddleocr-js > js-yaml",
+			"@paddleocr/paddleocr-js > @techstark/opencv-js",
+			"@paddleocr/paddleocr-js > onnxruntime-web",
+		],
 		exclude: [
+			"@paddleocr/paddleocr-js",
 			"react-icons/bs",
 			"react-icons/fa",
 			"react-icons/fa6",

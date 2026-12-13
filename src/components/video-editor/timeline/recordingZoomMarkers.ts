@@ -5,7 +5,9 @@ export type { RecordingZoomMarker } from "@/shared/recordingZoom";
 export function buildManualRecordingZoomRegions(markers: RecordingZoomMarker[], totalMs: number) {
 	const ordered = markers
 		.filter(
-			({ timeMs, cx, cy }) =>
+			({ timeMs, cx, cy, typingCaret, highlightMark }) =>
+				!typingCaret &&
+				!highlightMark &&
 				Number.isFinite(timeMs) &&
 				timeMs >= 0 &&
 				Number.isFinite(cx) &&

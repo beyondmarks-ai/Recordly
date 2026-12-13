@@ -22,7 +22,7 @@ pub enum Command {
     Quit,
     Pause,
     Resume,
-    MarkZoom,
+    Mark(&'static str),
 }
 
 #[derive(Clone, Copy)]
@@ -514,7 +514,7 @@ fn attach_capture_commands(
                 }
             }
         },
-        move |instant, paused_ns| {
+        move |instant, paused_ns, interaction| {
             let (anchor, cursor, samples, last_zoom_at) = &zoom_sync;
             if let (Some(anchor), Some(cursor)) = (
                 anchor.lock().ok().and_then(|a| *a),
@@ -528,6 +528,7 @@ fn attach_capture_commands(
                     cursor,
                     instant,
                     paused_ns,
+                    interaction,
                 );
             }
         },
@@ -741,7 +742,7 @@ fn attach_command_receiver(
     mainloop: &pw::main_loop::MainLoopRc,
     sync: VideoSync,
     on_resume: impl Fn(Option<i64>, i64) + 'static,
-    on_zoom: impl Fn(Instant, i64) + 'static,
+    on_zoom: impl Fn(Instant, i64, &'static str) + 'static,
 ) -> pw::channel::AttachedReceiver<'_, Command> {
     let quit_loop = mainloop.clone();
     receiver.attach(mainloop.loop_(), move |command| match command {
@@ -791,7 +792,7 @@ fn attach_command_receiver(
             println!("RESUMED");
             let _ = std::io::stdout().flush();
         }
-        Command::MarkZoom => {
+        Command::Mark(interaction) => {
             if let Ok(state) = sync.pause.lock()
                 && let (false, paused_ns) = state.snapshot()
                 && sync
@@ -799,7 +800,7 @@ fn attach_command_receiver(
                     .lock()
                     .is_ok_and(|timeline| timeline.first_pts.is_some())
             {
-                on_zoom(Instant::now(), paused_ns);
+                on_zoom(Instant::now(), paused_ns, interaction);
             }
         }
     })
@@ -1399,6 +1400,7 @@ fn append_zoom_marker(
     cursor: CursorSnapshot,
     instant: Instant,
     paused_ns: i64,
+    interaction: &str,
 ) {
     if last_marker_at
         .get()
@@ -1412,7 +1414,7 @@ fn append_zoom_marker(
         cy: cursor.position.1,
         cursor_type: None,
         cursor_visible: None,
-        interaction_type: Some("manual-zoom".to_owned()),
+        interaction_type: Some(interaction.to_owned()),
         mouse_button: None,
     });
     last_marker_at.set(Some(instant));
@@ -1583,6 +1585,7 @@ mod tests {
                 cursor,
                 start + Duration::from_millis(wall_ms),
                 5_000_000_000,
+                "manual-zoom",
             );
         }
 

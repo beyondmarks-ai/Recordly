@@ -10,8 +10,11 @@ class CanvasStub {
 		restore: vi.fn(),
 		beginPath: vi.fn(),
 		rect: vi.fn(),
+		roundRect: vi.fn(),
 		clip: vi.fn(),
+		fill: vi.fn(),
 		fillRect: vi.fn(),
+		stroke: vi.fn(),
 		filter: "none",
 		fillStyle: "",
 		drawImage: vi.fn((source: CanvasStub) => {
@@ -40,6 +43,39 @@ class CanvasStub {
 		return this.context;
 	}
 }
+
+it("exports the spotlight hole and the timed inline marker in camera coordinates", async () => {
+	const { renderAnnotations } = await import("./annotationRenderer");
+	const target = new CanvasStub();
+	const annotations = [
+		blurAnnotation({ type: "spotlight", position: { x: -10, y: 25 } }),
+		blurAnnotation({ type: "text-highlight", startMs: 500, endMs: 1500, zIndex: 2 }),
+	];
+	const renderAtTime = (timeMs: number) =>
+		renderAnnotations(
+			target.context as unknown as CanvasRenderingContext2D,
+			annotations,
+			100,
+			100,
+			timeMs,
+			1,
+			undefined,
+			{ scale: 2, x: 10, y: -50 },
+		);
+
+	await renderAtTime(1000);
+	expect(target.context.rect).toHaveBeenCalledWith(-10, 0, 110, 100);
+	expect(target.context.roundRect).toHaveBeenCalledWith(-10, 0, 20, 20, 10);
+	expect(target.context.fill).toHaveBeenCalledWith("evenodd");
+	expect(target.context.stroke).toHaveBeenCalledOnce();
+	expect(target.context.fillRect.mock.calls).toEqual([
+		[110, 50, 20, 20],
+		[110, 66, 20, 4],
+	]);
+
+	await renderAtTime(1501);
+	expect(target.context.fillRect).toHaveBeenCalledTimes(2);
+});
 
 function blurAnnotation(overrides: Partial<AnnotationRegion> = {}): AnnotationRegion {
 	return {

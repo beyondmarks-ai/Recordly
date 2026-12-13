@@ -1,5 +1,6 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { AnnotationOverlay } from "../AnnotationOverlay";
+import { getAnnotationGeometry } from "./annotationGeometry";
 import { isAnnotationActiveAtTime } from "./annotationVisibility";
 import type { PlaybackViewInput } from "./PlaybackView";
 
@@ -36,9 +37,9 @@ export function PlaybackAnnotations({
 		annotationFrameStore.getSnapshot,
 	);
 	const timeMs = annotationFrame.timeMs;
-	const filtered = (annotationRegions || []).filter((annotation) =>
-		isAnnotationActiveAtTime(annotation, timeMs),
-	);
+	const filtered = (annotationRegions || [])
+		.filter((annotation) => isAnnotationActiveAtTime(annotation, timeMs))
+		.map((annotation) => getAnnotationGeometry(annotation, timeMs));
 
 	const sorted = [...filtered].sort((a, b) => a.zIndex - b.zIndex);
 
@@ -69,11 +70,31 @@ export function PlaybackAnnotations({
 				onAnnotationDelete(selected.id);
 				return;
 			}
-			const step = event.shiftKey ? 5 : 1;
+			const resize =
+				event.shiftKey &&
+				(selected.type === "spotlight" || selected.type === "text-highlight");
+			const step = event.shiftKey && !resize ? 5 : 1;
 			const dx = event.key === "ArrowRight" ? step : event.key === "ArrowLeft" ? -step : 0;
 			const dy = event.key === "ArrowDown" ? step : event.key === "ArrowUp" ? -step : 0;
 			if (!dx && !dy) return;
 			event.preventDefault();
+			if (resize) {
+				onAnnotationSizeChange?.(selected.id, {
+					width: dx
+						? Math.max(
+								0.01,
+								Math.min(100 - selected.position.x, selected.size.width + dx),
+							)
+						: selected.size.width,
+					height: dy
+						? Math.max(
+								0.01,
+								Math.min(100 - selected.position.y, selected.size.height + dy),
+							)
+						: selected.size.height,
+				});
+				return;
+			}
 			onAnnotationPositionChange?.(selected.id, {
 				x: Math.max(
 					-selected.size.width / 2,
@@ -87,7 +108,13 @@ export function PlaybackAnnotations({
 		};
 		window.addEventListener("keydown", handleKeyDown);
 		return () => window.removeEventListener("keydown", handleKeyDown);
-	}, [selected, onSelectAnnotation, onAnnotationPositionChange, onAnnotationDelete]);
+	}, [
+		selected,
+		onSelectAnnotation,
+		onAnnotationPositionChange,
+		onAnnotationSizeChange,
+		onAnnotationDelete,
+	]);
 
 	const handleAnnotationClick = (clickedId: string) => {
 		if (!onSelectAnnotation) return;

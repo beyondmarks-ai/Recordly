@@ -96,12 +96,24 @@ export function usePlaybackControls(input: usePlaybackControlsInput) {
 		},
 		cancelCaptionEdit,
 		regenerateFrame,
-		getAnnotationPlacement: () =>
-			annotationPlacement(
-				stageSizeRef.current,
+		getAnnotationPlacement: (selection) => {
+			const stage = stageSizeRef.current;
+			const bounds = overlayRef.current?.getBoundingClientRect();
+			if (selection && (!bounds?.width || !bounds.height)) return null;
+			return annotationPlacement(
+				stage,
 				baseMaskRef.current,
 				annotationFrameStore.getSnapshot().transform,
-			),
+				selection && bounds
+					? {
+							x: ((selection.x - bounds.left) / bounds.width) * stage.width,
+							y: ((selection.y - bounds.top) / bounds.height) * stage.height,
+							width: (selection.width / bounds.width) * stage.width,
+							height: (selection.height / bounds.height) * stage.height,
+						}
+					: undefined,
+			);
+		},
 		refreshFrame: async () => {
 			const video = videoRef.current;
 			if (!video || Number.isNaN(video.currentTime)) {

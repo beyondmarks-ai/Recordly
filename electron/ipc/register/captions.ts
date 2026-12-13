@@ -1,6 +1,8 @@
 import path from "node:path";
 import { BrowserWindow, dialog, ipcMain } from "electron";
+import type { AutoNarrationOptions } from "../../../src/shared/autoHighlights";
 import { isCaptionModelId } from "../../../src/shared/captionModels";
+import { isTrustedRenderer } from "../../trustedRenderer";
 import {
 	deleteCaptionModel,
 	downloadCaptionModel,
@@ -10,6 +12,9 @@ import {
 import {
 	type AutoCaptionGenerationOptions,
 	generateAutoCaptionsFromVideo,
+	generateCaptionsForSource,
+	resolveCaptionAudioCandidates,
+	resolveWhisperExecutablePath,
 } from "../captions/generate";
 import {
 	deleteParakeetModel,
@@ -17,6 +22,7 @@ import {
 	getParakeetModelStatus,
 	sendParakeetModelDownloadProgress,
 } from "../captions/parakeetModel";
+import { transcribeSarvamNarration } from "../captions/sarvamNarration";
 import {
 	deleteWhisperSmallModel,
 	downloadWhisperSmallModel,
@@ -26,11 +32,18 @@ import {
 import { LEGACY_PROJECT_FILE_EXTENSIONS, PROJECT_FILE_EXTENSION } from "../constants";
 import {
 	hasProjectFileExtension,
+	isAllowedLocalReadPath,
 	loadProjectFromPath,
 	rememberApprovedLocalReadPath,
 } from "../project/manager";
+import { hasEmbeddedAudioStream } from "../recording/diagnostics";
 import { setCurrentProjectPath } from "../state";
-import { approveUserPath, getDirectoryForDialog, getRecordingsDirPath } from "../utils";
+import {
+	approveUserPath,
+	getDirectoryForDialog,
+	getRecordingsDirPath,
+	normalizeVideoSourcePath,
+} from "../utils";
 import { registerWallpaperVideoHandler } from "./wallpaperVideo";
 
 const VIDEO_FILE_EXTENSIONS = ["webm", "mp4", "mov", "m4v", "avi", "mkv"];
@@ -45,6 +58,105 @@ export function registerCaptionHandlers() {
 	registerWallpaperVideoHandler();
 	let generatingCaptions = false;
 	let deletingModel = false;
+	let autoNarration: { owner: number; controller: AbortController } | undefined;
+	ipcMain.on("cancel-auto-highlight-analysis", (event) => {
+		if (autoNarration?.owner === event.sender.id) autoNarration.controller.abort();
+	});
+	ipcMain.handle(
+		"prepare-auto-narration",
+		async (event, source: unknown, options?: AutoNarrationOptions) => {
+			const input = typeof source === "string" ? normalizeVideoSourcePath(source) : null;
+			if (!isTrustedRenderer(event) || !input)
+				return {
+					success: false,
+					error: "The recording is unavailable for local transcription.",
+				};
+			if (/^(https?:|blob:|data:)/i.test(input)) return { success: true, cues: [] };
+			if (!path.isAbsolute(input) || !isAllowedLocalReadPath(input))
+				return {
+					success: false,
+					error: "The recording is unavailable for local transcription.",
+				};
+			if (generatingCaptions || deletingModel)
+				return {
+					success: false,
+					error: "Wait for the current caption operation to finish.",
+				};
+			if (
+				options?.sourceRanges !== undefined &&
+				(!Array.isArray(options.sourceRanges) ||
+					options.sourceRanges.some(
+						(range) =>
+							!Number.isFinite(range?.startMs) ||
+							!Number.isFinite(range?.endMs) ||
+							range.startMs < 0 ||
+							range.endMs <= range.startMs,
+					))
+			)
+				return { success: false, error: "The recording has invalid clip times." };
+			const sender = event.sender;
+			const controller = new AbortController();
+			const abort = () => controller.abort();
+			const signal = controller.signal;
+			autoNarration = { owner: sender.id, controller };
+			generatingCaptions = true;
+			sender.once("destroyed", abort);
+			try {
+				const allSources = await resolveCaptionAudioCandidates(input);
+				const microphone = allSources.filter(
+					(item) => item.label === "microphone audio sidecar",
+				);
+				const candidates = [];
+				for (const item of microphone.length ? microphone : allSources) {
+					signal.throwIfAborted();
+					if (await hasEmbeddedAudioStream(item.path)) candidates.push(item);
+				}
+				signal.throwIfAborted();
+				if (!candidates.length) return { success: true, cues: [] };
+				const sarvamKey = process.env.SARVAM_API_KEY?.trim();
+				if (sarvamKey && !options?.localOnly) {
+					const cues = await transcribeSarvamNarration(
+						input,
+						candidates,
+						sarvamKey,
+						options?.sourceRanges,
+						signal,
+						(progress) => {
+							if (!sender.isDestroyed() && !signal.aborted)
+								sender.send("auto-narration-progress", progress);
+						},
+					);
+					return { success: true, cues };
+				}
+				const executable = await resolveWhisperExecutablePath();
+				const existing = await getCaptionModelStatus("whisper-base");
+				if (!existing.exists) await downloadCaptionModel("whisper-base", sender);
+				signal.throwIfAborted();
+				const { cues } = await generateCaptionsForSource({
+					videoPath: input,
+					captionModelId: "whisper-base",
+					whisperExecutablePath: executable,
+					candidates,
+					signal,
+				});
+				signal.throwIfAborted();
+				return { success: true, cues };
+			} catch (error) {
+				return {
+					success: false,
+					error: signal.aborted
+						? "Narration transcription cancelled."
+						: error instanceof Error
+							? error.message
+							: "Could not transcribe the narration.",
+				};
+			} finally {
+				autoNarration = undefined;
+				generatingCaptions = false;
+				sender.removeListener("destroyed", abort);
+			}
+		},
+	);
 	const deleteModelWhenIdle = async (action: () => Promise<void>) => {
 		if (generatingCaptions || deletingModel)
 			throw new Error(
